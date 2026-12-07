@@ -1,136 +1,60 @@
-# Technical Specification: Spatial Captioning System (SCS) v2.0
+# Technical design: candidate architecture
 
-## 1. System Overview
+This is a design proposal, not an implementation report. Hardware access, model choice, accuracy, latency, thermals, and battery life require tests on the actual phone and glasses. The [research ledger](RESEARCH.md) separates observed SDK features from inferences.
 
-**Project Title:** SCS (Spatial Captioning System)
-**Target Hardware:** Samsung Galaxy S25 Ultra (Snapdragon 8 Elite) + XREAL Air 2 Ultra
-**Core Constraints:**
-* **100% Offline Operation:** No cloud APIs (AWS/Azure/Google).
-* **Privacy First:** Zero data egress.
-* **Ultra-Low Latency:** <300ms glass-to-glass latency (leveraging Snapdragon 8 Elite NPU).
-* **Spatial Computing:** 6DoF text anchoring with "Adaptive Tiering" based on available hardware compute.
+## Product behavior
 
----
+SCS should make speech readable without forcing the wearer to scan a detached transcript. A visible, confidently matched speaker gets a small caption region that follows them smoothly in the glasses view. A speaker who leaves the frame, is occluded, or cannot be matched gets text in a stable panel with an honest unknown/off-screen label. Captions need readable contrast, adjustable size and position, controlled line length, minimal visual motion, and a way to correct or dismiss a wrong speaker assignment.
 
-## 2. Hardware Architecture
+The room mode aims to handle two or three visible speakers in turn-taking conversation. Overlap is a separate, harder condition: if speech separation or attribution fails, show only reliable text and signal uncertainty. The convention mode is a later tuning of the same system: head direction and central camera region prioritize one person roughly two feet away amid louder background speech. Head aim is a **selection cue**, not proof that the aimed-at person produced the audio.
 
-The system utilizes a **Tethered Compute** topology. The S25 Ultra serves as the high-performance edge node, capable of running Transformer-class models (Whisper Medium) locally due to the ~45% NPU performance uplift of the Snapdragon 8 Elite over the Gen 3.
+## Two acquisition modes
 
-### 2.1 Bill of Materials (BOM)
+| Mode | Video and pose | Audio | Display and limits |
+| --- | --- | --- | --- |
+| Phone only | Rear camera aimed at participants; phone orientation/AR pose if useful | Built-in phone mic path, capabilities measured at runtime | Phone screen; camera perspective and mic geometry differ from worn glasses. It proves software components, not final glasses performance. |
+| Glasses | XREAL Eye RGB frames plus XREAL head pose when available | Glasses microphone route via SDK capture or Android `AudioRecord`, subject to routing and channel validation | Unity stereo rendering in One Pro; camera/pose/display and audio must work simultaneously on the S25+. |
 
-| Component | Model | Technical Justification |
-| :--- | :--- | :--- |
-| **Compute Node** | **Samsung Galaxy S25 Ultra** | **Snapdragon 8 Elite**. The Hexagon NPU in this chipset is 45% faster than the S24, enabling the use of `Small` or `Medium` Whisper models at real-time speeds. **12GB/16GB RAM** enables simultaneous execution of LLM translation and SLAM tracking. |
-| **Visual Interface** | **XREAL Air 2 Ultra** | **Dual 3D Environment Sensors**. Provides raw SLAM/Depth data for 6DoF anchoring. Essential for "World Locking" text to a moving speaker. |
-| **Audio Capture** | **Rode Wireless Micro** | **USB-C Receiver (2.4GHz)**. Bypasses Bluetooth latency (~150ms). The S25 Ultra's advanced USB controller handles high-throughput simultaneous audio/video streams efficiently. |
-| **I/O Hub** | **Viture USB-C XR Adapter** | **Power/Data Splitter**. Splits the S25's USB-C 3.2 port into **DP Alt Mode** (Video) and **USB 3.0 Data** (Audio/Power). |
+Do not assume the phone and glasses microphones can be recorded simultaneously or synchronized by default. Do not assume every Android source mode preserves unprocessed channels. Explicitly log selected device, channel count, format, timestamps, route changes, and processing settings.
 
-### 2.2 Signal Flow & NPU Offload
-
-```mermaid
-graph TD
-    Mic[Rode Wireless Micro] -->|PCM 16kHz| CPU[Oryon CPU]
-    CPU -->|Ring Buffer Control| NPU[Hexagon NPU]
-    NPU -->|Whisper Inference| NPU
-    NPU -->|NLLB Translation| NPU
-    Camera[XREAL Sensors] -->|SLAM Data| GPU[Adreno 840]
-    GPU -->|Depth Mesh Generation| GPU
-    NPU -->|Text Output| GPU
-    GPU -->|Composited AR Frame| Display[XREAL Glasses]
-```
-
----
-
-## 3. Software Architecture: The Adaptive Core
-
-To support "beefed up" capabilities on the S25 Ultra while remaining compatible with older hardware, the architecture implements an **Adaptive Model Loader**.
-
-### 3.1 Hardware Handshake & Tiering
-On application launch, the system queries `SystemInfo.processorType` and `SystemInfo.systemMemorySize` to assign a **Hardware Tier**.
-
-* **Tier 1 (Legacy/Base):** S23/S24 Base (8GB RAM).
-    * *Model:* Whisper `Base.en-q5_0`.
-    * *Vision:* Face Mesh @ 15 FPS.
-* **Tier 2 (Performance):** S24 Ultra / S25 Base (12GB RAM).
-    * *Model:* Whisper `Small.en-q5_0`.
-    * *Vision:* Face Mesh @ 30 FPS.
-* **Tier 3 (Elite/Ultra):** S25 Ultra (Snapdragon 8 Elite + 12/16GB RAM).
-    * *Model:* Whisper `Medium.en-q5_0` (High Accuracy).
-    * *Vision:* Face Mesh @ 60 FPS + Iris Tracking.
-    * *Feature:* "Multimodal VAD" (Lip Reading + Audio Fusion).
-
-### 3.2 The "Hearing" Pipeline (S25 Ultra Optimized)
-**Objective:** Run higher-accuracy models without sacrificing latency.
-
-* **Engine:** `Whisper.cpp` (Vulkan/NPU Backend).
-* **Model:** `Small.en` or `Medium.en` (Quantized).
-* **S25 Optimization:** The Snapdragon 8 Elite NPU supports **INT4** precision natively. By quantizing the `Medium` model to 4-bit (`q4_0`), it fits entirely in the NPU's dedicated High Performance Memory (HPM), reducing inference time to <200ms.
-
-### 3.3 The "Seeing" Pipeline (Vision)
-**Objective:** High-precision anchoring.
-
-* **Engine:** MediaPipe Face Mesh.
-* **S25 Optimization:** The Adreno 840 GPU allows for **Dense Mesh** tracking (478 landmarks) at 60 FPS.
-* **Logic:**
-    * **V-VAD (Visual Voice Activity Detection):** On Tier 3 hardware, compute `LipDelta` on every frame (60Hz) for millisecond-level synchronization between lip movement and text appearance.
-
----
-
-## 4. Technical Implementation Roadmap
-
-### Phase 1: The Adaptive Loader
-* **Task:** Implement `HardwareProfiler.cs`.
-* **Logic:**
-    ```csharp
-    if (SystemInfo.systemMemorySize > 11000 && SystemInfo.processorType.Contains("Snapdragon 8 Elite")) {
-        ModelPath = "whisper-medium-q4_0.bin"; // Load the heavy model
-        TrackingRate = 60;
-    } else {
-        ModelPath = "whisper-base-q5_0.bin"; // Fallback
-        TrackingRate = 30;
-    }
-    ```
-* **Goal:** Ensure the app doesn't crash on lower-end devices while unlocking full power on the S25 Ultra.
-
-### Phase 2: NPU-Specific Compilation
-* **Task:** Compile `libwhisper.so` with **QNN (Qualcomm Neural Network)** delegates.
-* **Why:** Standard Android builds use CPU or generic GPU delegates. The S25 Ultra requires QNN drivers to access the Hexagon NPU's "INT4" acceleration features.
-
-### Phase 3: Thermal Management (Adaptive Performance)
-* **Task:** Integrate **Unity Adaptive Performance (Samsung Provider)**.
-* **Logic:** The Snapdragon 8 Elite runs hot under full load.
-    * *Monitor:* `AdaptivePerformance.Instance.ThermalStatus.ThermalMetrics.TemperatureLevel`.
-    * *Action:* If Temp > 40°C, dynamically downgrade Tier 3 -> Tier 2 (Switch to `Small` model and 30 FPS tracking) to prevent OS-level throttling.
-
----
-
-## 5. Technical Differentiators (The "Moats")
-
-### 5.1 The "Accuracy" Moat (Medium Model)
-Most real-time captioning apps use `Tiny` or `Base` models due to compute constraints.
-* **Advantage:** With the S25 Ultra, running `Whisper Medium` locally allows for near-perfect transcription of accents, technical jargon, and fast speech—capabilities usually reserved for cloud APIs.
-
-### 5.2 The "Multimodal" Moat
-The S25 Ultra's compute headroom allows for **Sensor Fusion**.
-* **Implementation:** Instead of relying solely on audio volume to detect speech, Tier 3 hardware runs a lightweight CNN (Convolutional Neural Network) on the mouth region to perform **Visual Speech Recognition (Lip Reading)**.
-* **Result:** Text only appears when the *specific person you are looking at* is physically moving their lips, completely solving the "Cocktail Party Problem" (speech in noise).
-
----
-
-## 6. Proposed Project Structure
+## Proposed pipeline
 
 ```text
-/SCS-Unity-Project
-├── /Assets
-│   ├── /Plugins/Android
-│   │   ├── libwhisper_qnn.so      # Qualcomm QNN Optimized Library
-│   ├── /Scripts
-│   │   ├── /Core
-│   │   │   ├── HardwareProfiler.cs # Detects S25 Ultra vs S24
-│   │   │   ├── ModelLoader.cs      # Swaps .bin files at runtime
-│   ├── /StreamingAssets
-│   │   ├── /Models
-│   │   │   ├── whisper-medium-q4.bin  # Tier 3 (S25 Ultra)
-│   │   │   ├── whisper-small-q5.bin   # Tier 2 (S24 Ultra)
-│   │   │   ├── whisper-base-q5.bin    # Tier 1 (Fallback)
+camera frames + camera calibration + head pose ──> people/face tracks ──> visual speech activity ─┐
+                                                                                                 ├──> speaker association/confidence ──> caption layout
+captured PCM ──> audio quality / VAD ──> streaming offline ASR ──> timed words/segments ─────────┤
+            └──> channel cues + speaker embeddings / turn detection ──────────────────────────────┘
 ```
+
+All stages must carry monotonic capture timestamps. Match audio and video in the same time base, account for camera and inference delay, and avoid using the latest visual frame as if it were simultaneous with an earlier audio chunk. Track people as dynamic targets; a fixed world anchor at a person's prior position is incorrect when they move. Use head pose and camera calibration to project tracks into the glasses view, then limit caption jitter and update rate. Stereo depth, exact metric distance, and durable world locking are not assumed from a single RGB camera.
+
+### Audio and speech
+
+Start by measuring capture: actual channel independence, sample format and rate, noise reduction behavior, clipping, acoustic delay, and capture latency. The One Pro has four physical microphones according to XREAL material, while available evidence identifies a **two-channel USB stream**, and the Unity SDK advertises a two-channel callback. Four discrete raw channels are **not** exposed by that evidence. The callback may contain processed or mixed audio; its stereo declaration alone does not prove spatially useful left/right channels.
+
+If two independent channels survive, test inter-channel delay and level differences (for example GCC-PHAT/TDOA and ILD) as *probabilistic* direction cues. Validate front/back ambiguity, reflections, head movement, and firmware processing. Frequency or pitch can help distinguish voices over time, but two microphones hearing a louder pitch do not by themselves identify which visible person said it. Speaker embeddings and audiovisual synchronization can improve association in turn-taking; overlapping voices may require source separation and can still fail in noisy halls.
+
+Compare candidate **streaming** offline ASR engines on actual device using word error, first useful partial, stable/final text delay, CPU/GPU/NPU use, memory, battery, and heat. Do not choose Whisper, a quantization, QNN, or an NPU backend solely from chipset marketing. Different models may be appropriate for phone and glasses mode, but configuration should be driven by measurements rather than device-name tiers. Keep the ASR process outside Unity's render loop if profiling shows contention, using a native Android service/library or plugin with a small timestamped interface.
+
+### Vision and speaker association
+
+Detect people/faces, maintain track IDs across short occlusions, and estimate visual speaking activity from mouth motion and temporal context. Face landmarks are a cue, not lip reading and not a reliable absolute speech detector at distance or with masks, low light, or profile faces. Associate an audio turn with a visual track only when timing, track confidence, directional evidence (if validated), and voice continuity agree. Model a confidence threshold and an abstain state explicitly. A wrong caption above a person is more damaging than a correctly transcribed line in the panel.
+
+For the convention mode, apply a central visual region and head direction to select a target, then enhance or separate audio *only if* captured channels and measured performance justify it. The expected user action is looking at the desired speaker. A single forward-facing camera cannot see someone outside its field of view; those turns belong in the stable panel.
+
+### Caption presentation
+
+Render partial text promptly and revise it without jumping the entire caption. Promote text to stable when the ASR has enough context. Keep each speaker's caption visually associated with their current position while constraining screen motion and avoiding faces. Use a stable panel for off-screen/unknown speakers, explicit uncertainty, and hard cases. Provide text size, contrast, color, and maximum density controls, and test with a range of vision needs. Fit and readable optical focus matter; recent camera IPD estimates favor One Pro L but need independent confirmation, and the wearer has not obtained a prescription.
+
+## Performance and acceptance
+
+There is no validated fixed millisecond target yet. Define a human-perception-oriented target from observed conversational use, then measure **speech onset to first useful text**, **speech onset to stable text**, **speaker assignment accuracy**, **wrong-person assignments**, **frame stability**, **continuous runtime**, and **thermal behavior**. Report distributions (median and tail), not a single best-case number. Test quiet rooms, turn taking, overlap, distance, and a recorded noisy-hall scenario; repeat with full camera + audio + ASR + tracking + stereo render load. The S25+ qualifies as a production baseline only if that combined test remains fluid for a realistic session.
+
+The app must work with wireless data disabled after setup. During normal use, process audio/video locally; store recordings only after explicit user action for testing. Avoid collecting bystander media by default. Translation is deferred until English captions and speaker placement are robust, then must also satisfy offline and latency requirements.
+
+## Explicit non-claims
+
+- The XREAL SDK provides camera and pose access; it does not provide this app's audiovisual speaker matching or guaranteed dynamic person anchors.
+- A two-channel stream does not establish beamforming quality, source separation, raw mic access, or four-channel access.
+- No claim is made that the S25+ NPU runs a particular ASR model, that an external USB hub preserves glasses functions, or that a loud-hall two-foot speaker can always be isolated without a peripheral.
+- Unity project files currently establish only an editor shell. No feature has been implemented or tested here.
