@@ -1,0 +1,41 @@
+{
+  "description": "agent-harness lifecycle hooks",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null); s=\"$r/.agent-harness/hooks/codex/pre-tool-use.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/codex/pre-tool-use.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\"; fi; cat >/dev/null; printf \"%s\\n\" \"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"PreToolUse\\\"}}\"'",
+            "timeout": 30,
+            "statusMessage": "Checking git operation"
+          }
+        ]
+      },
+      {
+        "matcher": ".*spawn_agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null); s=\"$r/.agent-harness/hooks/claude/subagent-guard.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/claude/subagent-guard.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\" codex; fi; cat >/dev/null; printf \"%s\\n\" \"{\\\"hookSpecificOutput\\\":{\\\"hookEventName\\\":\\\"PreToolUse\\\"}}\"'",
+            "timeout": 10,
+            "statusMessage": "Checking subagent model"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'r=$(git rev-parse --show-toplevel 2>/dev/null); s=\"$r/.agent-harness/hooks/claude/session-start-doctor.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/claude/session-start-doctor.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\" codex; fi; cat >/dev/null; exit 0'",
+            "timeout": 30,
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

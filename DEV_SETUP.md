@@ -1,23 +1,121 @@
 # Development setup
 
-The checked-in `SCS-Unity-Project` is an **empty Unity project shell**. It does not contain a scene, app scripts, speech model, XREAL SDK, or Android plugin. Open it to start implementation after the hardware and SDK gates are understood. No QNN, Whisper, NRSDK 2.2, external mic, native build chain, or Ubuntu-only setup is required to open this project.
+The checked-in `SCS-Unity-Project` is an **empty Unity project shell**: no scene, app scripts, speech model, XREAL SDK, or Android plugin. This guide sets up a macOS (Apple silicon) development machine, the Galaxy S25 and the XREAL One Pro + Eye. Versions below were checked on 2026-12-23; look up the current version of each tool at install time and record what you installed.
 
-## Editor and phone
+**Current state (December 2026):** Android platform-tools (adb) is installed and wireless adb to the phone works. Unity Hub, the editor, the Android module, the XREAL SDK and the other tools below are **not installed yet**, so the project has never been opened or built.
 
-1. Install [Unity Hub](https://unity.com/download) and a **Unity 6000.0 LTS** editor with **Android Build Support**, **Android SDK & NDK Tools**, and **OpenJDK**. The project version file requests `6000.0.23f1`; Hub may offer a compatible 6000.0 LTS patch instead. If the editor upgrades the project, review generated settings before committing them. [XREAL's phone guide](https://docs.xreal.com/Getting%20Started%20with%20XREAL%20SDK) lists Unity 6000.0.X LTS as supported.
-2. In Hub choose **Add project from disk** and select `SCS-Unity-Project/`. Let Unity generate its `Library/`, `UserSettings/`, and default settings. Switch the build target to Android when implementation starts.
-3. Enable Android developer options and USB debugging on the S25+. Use `adb devices` to confirm the phone is visible. For glasses development, wireless debugging can free the phone's USB-C port for the glasses.
-4. Begin with the phone camera and mic. Unity alone does not establish a good low-latency Android audio capture path; profile the native Android route when implementing it.
+## 1. Toolchain checklist
 
-## Adding XREAL locally when glasses are available
+| Tool | Version (2026-12-23) | Needed for | Notes |
+| --- | --- | --- | --- |
+| Unity Hub | current | Editor installs, Personal license | Stays on the internal disk |
+| Unity editor | **6000.0.85f2** (Apple silicon) | Everything | Pinned in `ProjectVersion.txt`; see section 2 |
+| Android Build Support module | bundled with the editor: OpenJDK 17.0.18, NDK r27c, SDK build-tools 36.0.0, platform-tools 37.0.1, platforms 34–37, command-line tools 16.0 | Android builds | About 15 GB installed with the editor (Unity release API). CMake is not bundled; install it with `sdkmanager` only when C/C++ plugins exist |
+| adb | platform-tools 37.0.0 or newer | Device link | Use one adb on `PATH` (see section 7) |
+| XREAL Unity SDK + Control Glasses | SDK 3.1.0 stable or 3.1.9 Preview with Control Glasses 3.1.2 Preview | Glasses | Local only, never committed (section 5) |
+| IDE | Rider 2026.3.2 (free non-commercial license) or VS Code with the Unity extension | C# editing and debugging | Rider 2025.1.2 is unverified with Unity 6.3/6.7; update before evaluating those lines |
+| .NET SDK | 11.0.101 | `csharp-ls` 0.30.0 and CSharpier 1.4.3 (both need .NET 11) | Optional; Unity itself does not need a system .NET SDK. Language servers also need the `.csproj` files an IDE package generates |
+| Unity CLI (`unity`) | 1.x, macOS 14+ | Optional: installs, and driving an open Editor | Install with `UNITY_CLI_SKIP_SETUP=1` so it does not auto-configure agents |
+| Android Studio | Rabbit 3 (2026.2.3) Patch 1, Apple-chip build | Optional: Kotlin/C++ plugin projects, native debugging, profiler | About 8 GB free disk required |
+| Python | 3.13, in a venv | Evaluation and audio-analysis tools (section 10) | Never install packages globally |
+| scrcpy | current | Optional: mirror and tap the phone while wearing the glasses | |
+| Chrome | current | Glasses firmware updates (WebUSB) | |
 
-1. Obtain the current matching [XREAL Unity SDK and Control Glasses app](https://docs.xreal.com/Getting%20Started%20with%20XREAL%20SDK) from XREAL. The inspected research copy was `com.xreal.xr` **3.1.9 Preview**; it is held outside this repo. Prefer a later stable release if it resolves the same host issues.
-2. Install the vendor package locally through Unity Package Manager (package from disk/tarball as supplied), then configure XR Plug-in Management and XREAL settings with the vendor guide. The package declares dependencies on Unity XR Management and XR Core Utils. Install other packages such as XR Interaction Toolkit or AR Foundation only when a feature actually needs them; XREAL's One Series compatibility table does not grant depth mesh or spatial anchors through those optional packages.
-3. On Samsung Android 16, follow the [3.1.9 Preview release notes](https://docs.xreal.com/release-notes/xreal-sdk-3-1-9-preview): use matching **Control Glasses 3.1.2 Preview**, set DeX connected display to **Mirrored**, and disable XREAL **Support Multi Resume** before rebuilding. These are preview-specific instructions; recheck on a later release.
-4. Capture exact editor, Android, SDK, Control Glasses, and glasses firmware versions alongside test results. Check camera and microphone runtime permissions and verify that the expected audio device is actually selected.
+## 2. Unity version decision
 
-The vendor SDK and Control Glasses app are separate distributions with their own terms. Keep downloaded packages and large model files outside Git while evaluating licenses. The repository's `.gitignore` excludes local package copies and generated Android/Unity output, but a release plan still needs explicit redistribution review.
+- **Pinned: 6000.0.85f2** (2026-11-03, revision b028303d8e7d), the latest patch of Unity 6.0 LTS, which is the only Unity 6 line XREAL lists ([XREAL Getting Started](https://docs.xreal.com/Getting%20Started%20with%20XREAL%20SDK)). It replaces 6000.0.23f1, which is affected by CVE-2025-59489 (fixed in 6000.0.58f2; [Unity advisory](https://unity.com/security/sept-2025-01)).
+- Unity 6.0 standard support ended in October 2026 for Personal users ([Unity 6 support](https://unity.com/releases/unity-6/support)); whether more 6.0 patches ship is unknown.
+- **6000.3 LTS (6000.3.31f1, supported to December 2027) is evaluated at the first XREAL test build** (TODO gate). Its newer Gradle 9.3.1 / AGP 9.1.1 toolchain may need changes for the XREAL AARs (unique `namespace`, duplicate `libc++_shared.so`). Move only if an empty XREAL scene builds and runs on the S25; otherwise stay on 6.0. 6000.7 LTS is the newest line and the least tested with XREAL.
+- An editor change is a deliberate, reviewed commit of `ProjectVersion.txt` and any regenerated settings.
+
+## 3. External APFS development drive
+
+The internal disk is too small for the editor, Android modules, `Library/`, Gradle caches, models and recordings (roughly 45–60 GB plus models and recordings; partly estimated). Put the toolchain on an external SSD.
+
+- **Format**: APFS (case-insensitive), optionally encrypted. Not exFAT (no POSIX permissions or symlinks, which `.app` bundles, NDK toolchains and Gradle need) and not case-sensitive APFS (Unity has refused case-sensitive volumes; partial evidence).
+- **Hardware**: an NVMe SSD over Thunderbolt or USB4, or at least USB 3.2 Gen 2. Never a hard disk or USB stick. Size 500 GB–1 TB is comfortable.
+- **macOS**: grant removable-volume access when Unity, Hub, the IDE and the terminal prompt; exclude the volume (at least caches and `Library/`) from Spotlight and Time Machine.
+
+Example layout (volume name without spaces):
+
+```text
+/Volumes/<DevDrive>/
+  Unity/Hub/Editor/<version>/   Hub > Settings > Installs > Installs location
+  Unity/Downloads/              Hub > Settings > Installs > Downloads location
+  Unity/cache/upm/              cacheRoot in ~/.upmconfig.toml (GUI apps ignore shell env vars)
+  Unity/cache/GiCache/          Unity Preferences > GI Cache
+  gradle/                       Gradle user home (Unity External Tools, or GRADLE_USER_HOME)
+  Android/sdk/                  only if Android Studio or a standalone SDK is used (ANDROID_HOME)
+  vendor/xreal/                 downloaded XREAL SDK archives (outside git)
+  models/                       ASR/vision models (outside git)
+  recordings/                   consenting/synthetic session recordings (outside git)
+  repos/scs/                    this checkout; Library/ lives with the project
+```
+
+Keep on the internal disk: Unity Hub, its configuration and licensing data, `~/.upmconfig.toml`, `~/.android` (adb keys), and shell configuration. With the drive unplugged, Hub shows the editors as missing.
+
+## 4. Unity Hub, license and Android module
+
+1. Install Unity Hub and sign in with a Unity ID. Choose **Unity Personal** (allowed below US $200,000 in total finances over 12 months; [Unity terms](https://unity.com/legal/editor-terms-of-service/software)). Personal is activated only through the Hub sign-in; command-line serial activation does not apply. Batchmode then uses the same user's license (community reports; not stated by Unity).
+2. Point the Hub's Installs and Downloads locations at the external drive (section 3).
+3. Install 6000.0.85f2 for Apple silicon with **Android Build Support**, **Android SDK & NDK Tools** and **OpenJDK**. CLI equivalent: `unity install 6000.0.85f2 -a arm64 -m android --cm`.
+4. Use the bundled JDK, SDK and NDK; Unity warns that it supports only the versions it provides through the Hub. Build any native code with the bundled NDK r27c.
+
+## 5. Open the project and import the XREAL SDK locally
+
+1. Hub > **Add project from disk** > `SCS-Unity-Project/`. Unity generates `Library/`, `UserSettings/` and default settings; switch the build target to Android.
+2. Review the generated settings and commit them in one dedicated commit (the checklist is in `SCS-Unity-Project/AGENTS.md`: IL2CPP, ARM64, OpenGL ES3, minimum API, Force Text, Visible Meta Files, Internet Access not required). Commit `Packages/packages-lock.json` once it exists.
+3. Download the XREAL Unity SDK and the matching Control Glasses app from [developer.xreal.com](https://developer.xreal.com/download/) (you must accept the XREAL APIs Terms of Service). Prefer a stable release that covers the S25's Android version; record exact versions.
+4. Extract the SDK's `com.xreal.xr` package into `SCS-Unity-Project/Packages/com.xreal.xr/` as an **embedded package**. That path is gitignored, so the SDK is never committed, and `manifest.json` gains no machine-specific `file:` path (which installing from a tarball would add). Never commit the SDK, its tarball, or its binaries.
+5. Configure XR Plug-in Management and XREAL settings per the vendor guide. For Samsung Android 16 (3.1.9 Preview notes; assume the same on Android 17 until tested): disable **Support Multi Resume**. Install XR Interaction Toolkit or AR Foundation only when a feature needs them.
+
+## 6. Phone (Galaxy S25)
+
+1. Developer options (tap Build number 7 times) > **USB debugging** and **Wireless debugging**; add the Wireless debugging Quick Settings tile.
+2. **Auto Blocker off** (Settings > Security and privacy > Auto Blocker): it blocks sideloaded apps and USB commands and is on by default ([Samsung](https://www.samsung.com/us/support/answer/ANS10003636/)).
+3. Samsung DeX > Connected display: **Mirrored** (XREAL 3.1.9 Preview notes).
+4. Pair wireless adb once (`adb pair`), then rely on mDNS discovery: [device debugging](docs/ai-knowledge/development/device-debugging.md#pair-and-connect).
+5. Do not change Android version, firmware or DeX/XREAL settings during a test series without recording it.
+
+## 7. adb
+
+Homebrew platform-tools and the Unity-bundled SDK each ship an adb; mismatched client and server versions restart the server and drop wireless sessions. Put one adb (37.0.0+) first on `PATH` and point Unity's External Tools at the same SDK where possible. Do not use the legacy `adb tcpip 5555` method alongside Wireless debugging.
+
+## 8. Glasses (One Pro + Eye)
+
+1. **Firmware**: plug the glasses directly into the Mac, open Chrome at https://www.xreal.com/ota/, Connect, then Update (about 5 minutes). The Eye updates with the glasses. Check the version on the glasses (double-click the X button > Others > Version). XREAL documents no rollback.
+2. **Control Glasses**: install the version that matches the SDK (3.1.2 Preview for SDK 3.1.9 Preview; 3.1.0 for 3.1.0). AR apps do not run without it; it switches the glasses to 3D and launches apps.
+3. In the app, request CAMERA before USB permission (XREAL FAQ #9).
+4. First test: the Android 17 Wi-Fi on/off check in [device debugging](docs/ai-knowledge/development/device-debugging.md#first-glasses-test-android-17-wi-fi--sdk-conflict).
+
+## 9. Profiling tools
+
+- **Unity Profiler** over the adb tunnel (`AndroidProfiler(ADB@127.0.0.1:34999)`), Memory Profiler package (1.2.2), Android Logcat package (1.5.0), Project Auditor (3.2.0).
+- **Perfetto** (v60.0): record with the on-device `perfetto` or `record_android_trace` (macOS arm64 supported) and open traces at https://ui.perfetto.dev (runs locally in the browser). Traces are gitignored.
+- **Android Studio** profiler and native debugger (optional).
+- Not usable or unverified on this setup: Snapdragon Profiler (reported broken on Apple silicon), Android GPU Inspector (Adreno 830 not listed), Samsung GPUWatch (S25 not listed).
+
+## 10. Python environment for evaluation tools
+
+```sh
+python3.13 -m venv tools/eval/.venv          # gitignored
+tools/eval/.venv/bin/pip install <packages>  # look up current versions first
+```
+
+Candidates (versions current on 2026-12-23): jiwer 4.0.0 (WER), numpy 2.5.5, scipy 1.18.1, soundfile 0.14.0, pyannote.metrics 4.3.0 (diarization error), pyroomacoustics 0.11.1 (GCC-PHAT/DOA prototyping), onnxruntime 1.32.0, sherpa-onnx 2.0.4. Keep datasets and recordings outside git and record their licenses (RESEARCH.md).
+
+## Optional local NPU compile path
+
+Not needed for milestone 1: run ASR on the CPU first and measure it. When the NPU is worth trying (power and thermals over long sessions), keep compilation local:
+
+1. **On-device compile (preferred, no extra host).** ONNX Runtime with Qualcomm's QNN execution provider (`com.qualcomm.qti:onnxruntime-android-qnn` 2.9.0, validated with ORT 1.30.0 and `com.qualcomm.qti:qnn-runtime` 2.53.0; [QNN EP docs](https://github.com/onnxruntime/onnxruntime-qnn/blob/main/docs/execution_providers/QNN-ExecutionProvider.md)). The first session compiles on the phone; `ep.context_enable=1` writes a context cache that later launches load. Key the cache on model hash, QNN runtime version and `Build.FINGERPRINT`, and recompile on mismatch or load failure. Constraints: fixed input shapes, an operator subset, QDQ models for INT8/INT16. The v79 runtime libraries add about 123 MB to the APK. sherpa-onnx has no QNN execution provider, so this path means an own decoder loop around ORT.
+2. **x86_64 Ubuntu 22.04 VM, only if precompiled context binaries or custom sherpa-onnx QNN model libraries are needed.** QAIRT has no macOS host, and Qualcomm does not support an Ubuntu VM on Apple-silicon macOS, so use a separate x86_64 machine: a KVM VM with CPU type `host` (AVX2), 4 vCPU, 6–8 GB RAM plus swap, about 48 GB disk (the 2.52 SDK zip is about 3 GB and 7.65 GB unpacked), Python 3.10 and the Android NDK. Start it only to compile, keep it LAN-only after the one-time package install, and copy models in and artifacts out with `rsync`/`ssh`. 0.5B+ parameter models need more memory than this.
+3. Never commit Qualcomm SDK files, runtime libraries or compiled artifacts (`artifacts/` is gitignored). Read the Qualcomm license terms before shipping them (RESEARCH.md, Licensing).
+
+## 11. Record with every test
+
+Phone model and Android build (`adb shell getprop ro.build.fingerprint`), glasses firmware (MCU/DP/DSP), Control Glasses version, XREAL SDK version, Unity editor version, model and runtime versions, conditions, sample count, and median plus tail. Without these, a number is not a result.
 
 ## Current verification limit
 
-No Unity editor is installed in this workspace, so this shell has been checked structurally, not opened or built in Unity. `Packages/manifest.json` is intentionally empty and Unity will populate local generated settings when first opened. Do not interpret opening a blank Unity scene as a functioning SCS build.
+No Unity editor is installed yet, so this shell has been checked structurally only, never opened or built. `Packages/manifest.json` is intentionally empty and Unity populates generated settings on first open. Do not interpret opening a blank Unity scene as a functioning SCS build.

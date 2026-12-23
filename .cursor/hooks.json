@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "sh -c 'r=\"${CURSOR_PROJECT_DIR:-$PWD}\"; s=\"$r/.agent-harness/hooks/claude/pre-commit-guard.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/claude/pre-commit-guard.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\" cursor; fi; cat >/dev/null; printf \"%s\\n\" \"{\\\"permission\\\":\\\"deny\\\",\\\"user_message\\\":\\\"BLOCKED: the agent-harness pre-commit guard is missing; restore the .agent-harness checkout (git submodule update --init).\\\"}\"; exit 2'",
+        "matcher": "(^|[;&|\\s])git(\\s|$)",
+        "timeout": 30,
+        "failClosed": true
+      }
+    ],
+    "subagentStart": [
+      {
+        "command": "sh -c 'r=\"${CURSOR_PROJECT_DIR:-$PWD}\"; s=\"$r/.agent-harness/hooks/claude/subagent-guard.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/claude/subagent-guard.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\" cursor; fi; cat >/dev/null; printf \"%s\\n\" \"{\\\"permission\\\":\\\"allow\\\"}\"'",
+        "timeout": 10
+      }
+    ],
+    "sessionStart": [
+      {
+        "command": "sh -c 'r=\"${CURSOR_PROJECT_DIR:-$PWD}\"; s=\"$r/.agent-harness/hooks/claude/session-start-doctor.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/claude/session-start-doctor.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\" cursor; fi; cat >/dev/null; exit 0'",
+        "timeout": 30
+      }
+    ]
+  }
+}

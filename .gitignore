@@ -1,15 +1,15 @@
-# Unity project generated data (the project lives one directory below this file)
-/SCS-Unity-Project/[Ll]ibrary/
-/SCS-Unity-Project/[Tt]emp/
-/SCS-Unity-Project/[Oo]bj/
-/SCS-Unity-Project/[Ll]ogs/
-/SCS-Unity-Project/[Uu]ser[Ss]ettings/
-/SCS-Unity-Project/[Mm]emoryCaptures/
-/SCS-Unity-Project/[Bb]uild/
-/SCS-Unity-Project/[Bb]uilds/
+# Unity project generated data (the project lives one directory below this
+# file). Library/, Temp/, Obj/, Logs/, UserSettings/, Build*/ and
+# MemoryCaptures/ are covered by the managed AGENT-HARNESS block at the end.
 /SCS-Unity-Project/ExportedObj/
+/SCS-Unity-Project/[Rr]ecordings/
+/SCS-Unity-Project/Assets/[Pp]lugins/Editor/JetBrains*
+*.pdb.meta
+*.mdb.meta
+.utmp/
 
-# Local third-party packages and downloaded model assets
+# Local third-party packages and downloaded model assets (never committed:
+# license and size). Provision them locally; see DEV_SETUP.md.
 /SCS-Unity-Project/Packages/com.xreal.xr/
 /SCS-Unity-Project/Packages/com.viture.xr/
 /SCS-Unity-Project/Assets/StreamingAssets/Models/
@@ -18,6 +18,7 @@
 
 # Editor, build, and IDE output
 .vs/
+.vscode/
 .idea/
 .gradle/
 *.csproj
@@ -32,6 +33,39 @@
 *.VC.db
 *.apk
 *.aab
+*.apks
+*.idsig
+*.symbols.zip
+
+# Android signing material (also blocked by the pre-commit Unity checks)
+keystore.properties
+*.p12
+
+# Native build output (Gradle/CMake/NDK)
+local.properties
+.cxx/
+.externalNativeBuild/
+**/Native/**/build/
+**/Native/**/out/
+
+# Device captures, recordings and traces. Real camera/mic captures can
+# contain bystanders: they stay on this machine and are never committed.
+/captures/
+/recordings/
+# .qa/evidence/ (scenario evidence) is in the managed block below.
+artifacts/
+*.pftrace
+*.perfetto-trace
+*.trace
+*.hprof
+*.snap
+
+# Python tooling (evaluation scripts use a local venv)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
 
 # Local configuration and OS files
 .env
@@ -39,3 +73,21 @@
 !.env.example
 .DS_Store
 Thumbs.db
+
+# BEGIN:AGENT-HARNESS (managed; do not edit inside this block)
+# Personal harness settings are machine-specific; never commit them.
+.claude/settings.local.json
+# Local QA evidence (screenshots, recordings, device logs) stays on this machine.
+.qa/evidence/
+# Unity generated output and signing keys (never commit).
+/SCS-Unity-Project/[Ll]ibrary/
+/SCS-Unity-Project/[Tt]emp/
+/SCS-Unity-Project/[Oo]bj/
+/SCS-Unity-Project/[Ll]ogs/
+/SCS-Unity-Project/[Uu]ser[Ss]ettings/
+/SCS-Unity-Project/[Bb]uild/
+/SCS-Unity-Project/[Bb]uilds/
+/SCS-Unity-Project/[Mm]emory[Cc]aptures/
+*.keystore
+*.jks
+# END:AGENT-HARNESS

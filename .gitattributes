@@ -1,0 +1,84 @@
+# Line endings: normalize text to LF in the repository.
+* text=auto
+
+# Unity YAML (Force Text serialization). Keep LF so diffs stay clean.
+# merge=unityyamlmerge names Unity's Smart Merge driver. Its path depends on
+# where the editor is installed, so it is defined in LOCAL git config only
+# (see docs/ai-knowledge/development/headless-verification.md). Without that
+# local config git falls back to its normal text merge. Agents never resolve
+# conflicts in these files by hand: stop and ask.
+*.unity          text eol=lf merge=unityyamlmerge
+*.prefab         text eol=lf merge=unityyamlmerge
+# Assumes Force Text serialization; a binary-serialized .asset (e.g. baked lighting) must be marked binary instead.
+*.asset          text eol=lf merge=unityyamlmerge
+*.meta           text eol=lf merge=unityyamlmerge
+*.mat            text eol=lf merge=unityyamlmerge
+*.anim           text eol=lf merge=unityyamlmerge
+*.controller     text eol=lf merge=unityyamlmerge
+*.overrideController text eol=lf merge=unityyamlmerge
+*.physicMaterial text eol=lf merge=unityyamlmerge
+*.lighting       text eol=lf merge=unityyamlmerge
+*.playable       text eol=lf merge=unityyamlmerge
+*.mask           text eol=lf merge=unityyamlmerge
+*.signal         text eol=lf merge=unityyamlmerge
+*.preset         text eol=lf merge=unityyamlmerge
+*.spriteatlas    text eol=lf merge=unityyamlmerge
+*.terrainlayer   text eol=lf merge=unityyamlmerge
+
+# Other text sources
+*.cs             text eol=lf diff=csharp
+*.asmdef         text eol=lf
+*.asmref         text eol=lf
+*.json           text eol=lf
+*.uss            text eol=lf
+*.uxml           text eol=lf
+*.shader         text eol=lf
+*.hlsl           text eol=lf
+*.cginc          text eol=lf
+*.kt             text eol=lf
+*.java           text eol=lf
+*.gradle         text eol=lf
+*.c              text eol=lf diff=cpp
+*.cc             text eol=lf diff=cpp
+*.cpp            text eol=lf diff=cpp
+*.h              text eol=lf diff=cpp
+*.hpp            text eol=lf diff=cpp
+*.py             text eol=lf diff=python
+*.sh             text eol=lf
+*.md             text eol=lf diff=markdown
+
+# Binary types: no line-ending conversion, no text diff or merge.
+# Git LFS is NOT used yet (it is not installed on the development machine and
+# no large binaries are committed). Models, vendor SDKs, recordings and build
+# output are never committed at all (see .gitignore). If small binary assets
+# (fonts, icons, licensed test fixtures) are ever committed in volume, decide
+# on LFS first and record the decision in DEV_SETUP.md.
+*.png            binary
+*.jpg            binary
+*.jpeg           binary
+*.psd            binary
+*.tga            binary
+*.exr            binary
+*.ttf            binary
+*.otf            binary
+*.wav            binary
+*.flac           binary
+*.mp3            binary
+*.ogg            binary
+*.m4a            binary
+*.mp4            binary
+*.mov            binary
+*.fbx            binary
+*.so             binary
+*.a              binary
+*.aar            binary
+*.jar            binary
+*.dll            binary
+*.onnx           binary
+*.tflite         binary
+*.bin            binary
+*.apk            binary
+*.aab            binary
+*.zip            binary
+*.tgz            binary
+*.pdf            binary
