@@ -2,23 +2,23 @@
 
 The checked-in `SCS-Unity-Project` is an **empty Unity project shell**: no scene, app scripts, speech model, XREAL SDK, or Android plugin. This guide sets up a macOS (Apple silicon) development machine, the Galaxy S25 and the XREAL One Pro + Eye. Versions below were checked on 2026-12-23; look up the current version of each tool at install time and record what you installed.
 
-**Current state (December 2026):** Android platform-tools (adb) is installed and wireless adb to the phone works. Unity Hub, the editor, the Android module, the XREAL SDK and the other tools below are **not installed yet**, so the project has never been opened or built.
+**Current state (2026-12-23):** the reference Mac has an external APFS dev drive (section 3) with Unity 6000.0.85f2 (Apple silicon) and its Android modules installed via the Unity CLI, the XREAL SDK 3.1.9 Preview embedded locally (gitignored), the package and Gradle caches on the drive, scrcpy, and the Python evaluation venv. Control Glasses 3.1.2 Preview is installed on the phone and wireless adb works. Not done yet: Unity Personal sign-in, the first project open (so no generated settings are committed), glasses firmware check, and the first XREAL test build.
 
 ## 1. Toolchain checklist
 
 | Tool | Version (2026-12-23) | Needed for | Notes |
 | --- | --- | --- | --- |
-| Unity Hub | current | Editor installs, Personal license | Stays on the internal disk |
+| Unity Hub | 4.0.4 | Personal license sign-in, opening projects | Stays on the internal disk. Hub 4 removed the `--headless` command line; use the Unity CLI for scripted installs |
 | Unity editor | **6000.0.85f2** (Apple silicon) | Everything | Pinned in `ProjectVersion.txt`; see section 2 |
 | Android Build Support module | bundled with the editor: OpenJDK 17.0.18, NDK r27c, SDK build-tools 36.0.0, platform-tools 37.0.1, platforms 34–37, command-line tools 16.0 | Android builds | About 15 GB installed with the editor (Unity release API). CMake is not bundled; install it with `sdkmanager` only when C/C++ plugins exist |
 | adb | platform-tools 37.0.0 or newer | Device link | Use one adb on `PATH` (see section 7) |
 | XREAL Unity SDK + Control Glasses | SDK 3.1.0 stable or 3.1.9 Preview with Control Glasses 3.1.2 Preview | Glasses | Local only, never committed (section 5) |
 | IDE | Rider 2026.3.2 (free non-commercial license) or VS Code with the Unity extension | C# editing and debugging | Rider 2025.1.2 is unverified with Unity 6.3/6.7; update before evaluating those lines |
 | .NET SDK | 11.0.101 | `csharp-ls` 0.30.0 and CSharpier 1.4.3 (both need .NET 11) | Optional; Unity itself does not need a system .NET SDK. Language servers also need the `.csproj` files an IDE package generates |
-| Unity CLI (`unity`) | 1.x, macOS 14+ | Optional: installs, and driving an open Editor | Install with `UNITY_CLI_SKIP_SETUP=1` so it does not auto-configure agents |
+| Unity CLI (`unity`) | 1.4.0, macOS 14+ | Scripted editor/module installs; driving an open Editor | Install with `UNITY_CLI_SKIP_SETUP=1` so it does not auto-configure agents. Shares its install path with the Hub |
 | Android Studio | Rabbit 3 (2026.2.3) Patch 1, Apple-chip build | Optional: Kotlin/C++ plugin projects, native debugging, profiler | About 8 GB free disk required |
 | Python | 3.13, in a venv | Evaluation and audio-analysis tools (section 10) | Never install packages globally |
-| scrcpy | current | Optional: mirror and tap the phone while wearing the glasses | |
+| scrcpy | 5.2 | Optional: mirror and tap the phone while wearing the glasses | |
 | Chrome | current | Glasses firmware updates (WebUSB) | |
 
 ## 2. Unity version decision
@@ -44,7 +44,8 @@ Example layout (volume name without spaces):
   Unity/Downloads/              Hub > Settings > Installs > Downloads location
   Unity/cache/upm/              cacheRoot in ~/.upmconfig.toml (GUI apps ignore shell env vars)
   Unity/cache/GiCache/          Unity Preferences > GI Cache
-  gradle/                       Gradle user home (Unity External Tools, or GRADLE_USER_HOME)
+  gradle/                       Gradle user home: GRADLE_USER_HOME in the shell profile, plus
+                                launchctl setenv (e.g. a login LaunchAgent) for Dock-launched Unity
   Android/sdk/                  only if Android Studio or a standalone SDK is used (ANDROID_HOME)
   vendor/xreal/                 downloaded XREAL SDK archives (outside git)
   models/                       ASR/vision models (outside git)
@@ -57,8 +58,8 @@ Keep on the internal disk: Unity Hub, its configuration and licensing data, `~/.
 ## 4. Unity Hub, license and Android module
 
 1. Install Unity Hub and sign in with a Unity ID. Choose **Unity Personal** (allowed below US $200,000 in total finances over 12 months; [Unity terms](https://unity.com/legal/editor-terms-of-service/software)). Personal is activated only through the Hub sign-in; command-line serial activation does not apply. Batchmode then uses the same user's license (community reports; not stated by Unity).
-2. Point the Hub's Installs and Downloads locations at the external drive (section 3).
-3. Install 6000.0.85f2 for Apple silicon with **Android Build Support**, **Android SDK & NDK Tools** and **OpenJDK**. CLI equivalent: `unity install 6000.0.85f2 -a arm64 -m android --cm`.
+2. Point the editor install location and download cache at the external drive (section 3): `unity install-path -s /Volumes/<DevDrive>/Unity/Hub/Editor` and `unity config set downloadCache /Volumes/<DevDrive>/Unity/Downloads` (the Hub uses the same install path).
+3. Install 6000.0.85f2 for Apple silicon with **Android Build Support**, **Android SDK & NDK Tools** and **OpenJDK**. CLI equivalent: `unity install 6000.0.85f2 -c b028303d8e7d -a arm64 -m android --cm --accept-eula`. The Android SDK, NDK and OpenJDK child modules require accepting their license terms (`--accept-eula`); without it the install stops with exit code 6. Installed size is about 14 GB plus about 5.4 GB of installer packages in the download cache.
 4. Use the bundled JDK, SDK and NDK; Unity warns that it supports only the versions it provides through the Hub. Build any native code with the bundled NDK r27c.
 
 ## 5. Open the project and import the XREAL SDK locally
