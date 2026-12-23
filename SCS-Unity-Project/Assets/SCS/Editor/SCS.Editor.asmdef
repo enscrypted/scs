@@ -1,11 +1,7 @@
 {
     "name": "SCS.Editor",
     "rootNamespace": "SCS.Editor",
-    "references": [
-        "Unity.XR.Management",
-        "Unity.XR.Management.Editor",
-        "Unity.XR.XREAL"
-    ],
+    "references": [],
     "includePlatforms": [
         "Editor"
     ],
@@ -15,12 +11,6 @@
     "precompiledReferences": [],
     "autoReferenced": false,
     "defineConstraints": [],
-    "versionDefines": [
-        {
-            "name": "com.xreal.xr",
-            "expression": "",
-            "define": "SCS_XREAL"
-        }
-    ],
+    "versionDefines": [],
     "noEngineReferences": false
 }
