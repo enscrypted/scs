@@ -1,0 +1,13 @@
+# Core project MCP baseline. Setup merges missing tables into an existing
+# config; it never replaces repo-local Codex settings wholesale.
+
+# Root -> repo coordinator -> worker. The Codex default is depth 1; this
+# bounded override enables the framework's documented two-level topology.
+[agents]
+max_depth = 2
+
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+
+[mcp_servers.github]
+url = "https://api.githubcopilot.com/mcp/"

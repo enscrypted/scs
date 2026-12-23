@@ -1,0 +1,308 @@
+{
+  "lockfileVersion": 2,
+  "generatedAt": "2026-12-23",
+  "frameworkCommit": "779bef89bc7bb5c99731ad48699ce317a1171f93",
+  "skills": {
+    "add-defect": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/add-defect",
+      "frameworkHash": "sha256:327a524b9628920b8edce78f7bd0f70793c4ddd1525a0f3d6946e5fa45f0bb1b",
+      "localHash": "sha256:327a524b9628920b8edce78f7bd0f70793c4ddd1525a0f3d6946e5fa45f0bb1b",
+      "syncedAt": "2026-12-23"
+    },
+    "capture-evidence": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/capture-evidence",
+      "frameworkHash": "sha256:77e5153666b5787eb7447f025276bcea05120f888f10a96483b4344afc40c6e6",
+      "localHash": "sha256:77e5153666b5787eb7447f025276bcea05120f888f10a96483b4344afc40c6e6",
+      "syncedAt": "2026-12-23"
+    },
+    "check-agent-drift": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/check-agent-drift",
+      "frameworkHash": "sha256:152d3ba49320ad446a7af155de394f327a3d95b50f81b753166245a50f0a02f9",
+      "localHash": "sha256:152d3ba49320ad446a7af155de394f327a3d95b50f81b753166245a50f0a02f9",
+      "syncedAt": "2026-12-23"
+    },
+    "check-kb-index": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/check-kb-index",
+      "frameworkHash": "sha256:960a3f1f10d80f630301f385d444a40a7eb4c0a32b95580493cdb1fe26c51747",
+      "localHash": "sha256:960a3f1f10d80f630301f385d444a40a7eb4c0a32b95580493cdb1fe26c51747",
+      "syncedAt": "2026-12-23"
+    },
+    "check-test-coverage": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/check-test-coverage",
+      "frameworkHash": "sha256:5832380013e59fa6494c011aecd4a9dacaaf42b16bef7b2bd754987360ebc656",
+      "localHash": "sha256:5832380013e59fa6494c011aecd4a9dacaaf42b16bef7b2bd754987360ebc656",
+      "syncedAt": "2026-12-23"
+    },
+    "cleanup-sessions": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/cleanup-sessions",
+      "frameworkHash": "sha256:f1c4b43d2db45d8a0670cceca0a3c52e798eb8dcc383a7c669a967820c6cd4c6",
+      "localHash": "sha256:f1c4b43d2db45d8a0670cceca0a3c52e798eb8dcc383a7c669a967820c6cd4c6",
+      "syncedAt": "2026-12-23"
+    },
+    "create-bug-plan": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/create-bug-plan",
+      "frameworkHash": "sha256:b22ff8b4f99fca2d6de2d307b2063f1e346215e7155ebefca2f23f09775d1306",
+      "localHash": "sha256:b22ff8b4f99fca2d6de2d307b2063f1e346215e7155ebefca2f23f09775d1306",
+      "syncedAt": "2026-12-23"
+    },
+    "create-plan": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/create-plan",
+      "frameworkHash": "sha256:3e84b08d8620490db8021d4a1d71ecb2fe2731bb3d0604009b500ae457e8ebe8",
+      "localHash": "sha256:3e84b08d8620490db8021d4a1d71ecb2fe2731bb3d0604009b500ae457e8ebe8",
+      "syncedAt": "2026-12-23"
+    },
+    "document-solution": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/document-solution",
+      "frameworkHash": "sha256:2baa1d7c7c5199b55953a968d655c8bedcf0bd31d79e0b517f5abd9be6d8de3b",
+      "localHash": "sha256:2baa1d7c7c5199b55953a968d655c8bedcf0bd31d79e0b517f5abd9be6d8de3b",
+      "syncedAt": "2026-12-23"
+    },
+    "execute-plan": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/execute-plan",
+      "frameworkHash": "sha256:80acf6718a3ce63afa53e159b4f1cf83795aabf925d03f6d4894133e53447f84",
+      "localHash": "sha256:80acf6718a3ce63afa53e159b4f1cf83795aabf925d03f6d4894133e53447f84",
+      "syncedAt": "2026-12-23"
+    },
+    "execute-task": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/execute-task",
+      "frameworkHash": "sha256:f4fdc70b6a8d097f2f584638a26f303491bc06b9eadb789dfe6c41e29f40a805",
+      "localHash": "sha256:f4fdc70b6a8d097f2f584638a26f303491bc06b9eadb789dfe6c41e29f40a805",
+      "syncedAt": "2026-12-23"
+    },
+    "fix-scenarios": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/fix-scenarios",
+      "frameworkHash": "sha256:3de309aa7fbc2bc7c4093fd6ffad3b24cad22f594a9a969eb09e9db837dce43e",
+      "localHash": "sha256:3de309aa7fbc2bc7c4093fd6ffad3b24cad22f594a9a969eb09e9db837dce43e",
+      "syncedAt": "2026-12-23"
+    },
+    "framework-doctor": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/framework-doctor",
+      "frameworkHash": "sha256:3a6f8dc39beef6ab0be8aff436f6189f7d962a9cc3daf52ffb942e4964ddcd9e",
+      "localHash": "sha256:3a6f8dc39beef6ab0be8aff436f6189f7d962a9cc3daf52ffb942e4964ddcd9e",
+      "syncedAt": "2026-12-23"
+    },
+    "grill": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/grill",
+      "frameworkHash": "sha256:f43ef069a9f17c80faa3dea35663ffc8f42b919e77a7a623333ec4ccfca77fc9",
+      "localHash": "sha256:f43ef069a9f17c80faa3dea35663ffc8f42b919e77a7a623333ec4ccfca77fc9",
+      "syncedAt": "2026-12-23"
+    },
+    "harvest-skill": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/harvest-skill",
+      "frameworkHash": "sha256:b48be696d39bb75c0cec79c8526071954e261f55e7b0b350571aafa4a4160ec4",
+      "localHash": "sha256:b48be696d39bb75c0cec79c8526071954e261f55e7b0b350571aafa4a4160ec4",
+      "syncedAt": "2026-12-23"
+    },
+    "list-skills": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/list-skills",
+      "frameworkHash": "sha256:5f742490d112468ec00a5ea5df22f0153c9125e557dccad17dcd26e926001f02",
+      "localHash": "sha256:5f742490d112468ec00a5ea5df22f0153c9125e557dccad17dcd26e926001f02",
+      "syncedAt": "2026-12-23"
+    },
+    "log-mistake": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/log-mistake",
+      "frameworkHash": "sha256:3b6046b712a2e645cb2abf72324d863c424546d56ed1ce02688ada29196ce116",
+      "localHash": "sha256:3b6046b712a2e645cb2abf72324d863c424546d56ed1ce02688ada29196ce116",
+      "syncedAt": "2026-12-23"
+    },
+    "manage-contracts": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/manage-contracts",
+      "frameworkHash": "sha256:d26201a900907c170832fbce466d08afdf26d11b0b912a87b13c13d2acdc9735",
+      "localHash": "sha256:d26201a900907c170832fbce466d08afdf26d11b0b912a87b13c13d2acdc9735",
+      "syncedAt": "2026-12-23"
+    },
+    "pre-commit-check": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/pre-commit-check",
+      "frameworkHash": "sha256:ea2f2fb533505d62811efd18513cefeaa35c4d6a1c273ab2fcabfc8c5d33ebcb",
+      "localHash": "sha256:ea2f2fb533505d62811efd18513cefeaa35c4d6a1c273ab2fcabfc8c5d33ebcb",
+      "syncedAt": "2026-12-23"
+    },
+    "promptcraft": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/promptcraft",
+      "frameworkHash": "sha256:e2af19080791f537e41192ad3d984b5b433d7854f3696b5e1dee4c8570632b42",
+      "localHash": "sha256:e2af19080791f537e41192ad3d984b5b433d7854f3696b5e1dee4c8570632b42",
+      "syncedAt": "2026-12-23"
+    },
+    "read-agent-session": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/read-agent-session",
+      "frameworkHash": "sha256:d1796f732eaac3cc0b8b16e5626862d1c60526ad745a66f18ab002fafe7a65cb",
+      "localHash": "sha256:d1796f732eaac3cc0b8b16e5626862d1c60526ad745a66f18ab002fafe7a65cb",
+      "syncedAt": "2026-12-23"
+    },
+    "review-mistakes": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/review-mistakes",
+      "frameworkHash": "sha256:212623177e0a28608d8e74a34ff4ef88bae4e32f158ca5bb9b4a8c74809feb00",
+      "localHash": "sha256:212623177e0a28608d8e74a34ff4ef88bae4e32f158ca5bb9b4a8c74809feb00",
+      "syncedAt": "2026-12-23"
+    },
+    "run-scenarios": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/run-scenarios",
+      "frameworkHash": "sha256:b0f2151f2b8cfedc7694dfa6a92790aa2c62e693f485a24c197fdcf9cffcc313",
+      "localHash": "sha256:b0f2151f2b8cfedc7694dfa6a92790aa2c62e693f485a24c197fdcf9cffcc313",
+      "syncedAt": "2026-12-23"
+    },
+    "save-session": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/save-session",
+      "frameworkHash": "sha256:d30366efe027740592d75fc54e12b547f695c955f9ad4c525c251a7ab81143cf",
+      "localHash": "sha256:d30366efe027740592d75fc54e12b547f695c955f9ad4c525c251a7ab81143cf",
+      "syncedAt": "2026-12-23"
+    },
+    "session-end-checklist": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/session-end-checklist",
+      "frameworkHash": "sha256:750294422977a69459a4f661407edc916ae1863e24798e89e1fba6060b442d75",
+      "localHash": "sha256:750294422977a69459a4f661407edc916ae1863e24798e89e1fba6060b442d75",
+      "syncedAt": "2026-12-23"
+    },
+    "setup-repo": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/setup-repo",
+      "frameworkHash": "sha256:d9aeeab5dbd43e35a70bc4e4a9523f1b02fa2b2d53639b72b483c49d830f0bf1",
+      "localHash": "sha256:d9aeeab5dbd43e35a70bc4e4a9523f1b02fa2b2d53639b72b483c49d830f0bf1",
+      "syncedAt": "2026-12-23"
+    },
+    "transition-plan": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/transition-plan",
+      "frameworkHash": "sha256:6f9ebefa951be78aa0855d1c089f333c82b978e05c64ed64b8d97424db7857b2",
+      "localHash": "sha256:6f9ebefa951be78aa0855d1c089f333c82b978e05c64ed64b8d97424db7857b2",
+      "syncedAt": "2026-12-23"
+    },
+    "upgrade-framework": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/upgrade-framework",
+      "frameworkHash": "sha256:9c67cb8d56843070a6410ea105910a7251ac10e42fe432013b715f28d365d18a",
+      "localHash": "sha256:9c67cb8d56843070a6410ea105910a7251ac10e42fe432013b715f28d365d18a",
+      "syncedAt": "2026-12-23"
+    },
+    "write-scenarios": {
+      "origin": "framework",
+      "source": ".agent-harness/skills/write-scenarios",
+      "frameworkHash": "sha256:95b7f7deeb37f758bc15584a45519920235186a9cd9e535b95d1e7e304dca96d",
+      "localHash": "sha256:95b7f7deeb37f758bc15584a45519920235186a9cd9e535b95d1e7e304dca96d",
+      "syncedAt": "2026-12-23"
+    }
+  },
+  "agents": {
+    ".claude/agents/documenter.md": {
+      "origin": "framework",
+      "hash": "sha256:3a2d6f7d9d08bed531a8d5eff111d448dfcde868727366c877f13620ba86b4c7"
+    },
+    ".claude/agents/implementer.md": {
+      "origin": "framework",
+      "hash": "sha256:9a8c533dfd43aaafdb952b90b89a459806ef764306cbd7000a208fa8c7879b83"
+    },
+    ".claude/agents/orchestrator.md": {
+      "origin": "framework",
+      "hash": "sha256:938ff90cb120fd19ea8a6207ec6fefa48424de3e82c63f1ced237bf21fdeb72f"
+    },
+    ".claude/agents/planner.md": {
+      "origin": "framework",
+      "hash": "sha256:cadd9b39a511a817538ef7720e6f6473c449ddf81216bd7e54fa302daff84c48"
+    },
+    ".claude/agents/researcher.md": {
+      "origin": "framework",
+      "hash": "sha256:0b868114ff5574279568d422ba74a4751ca5804ce9099d7e3c487d31b5bd96c1"
+    },
+    ".claude/agents/reviewer.md": {
+      "origin": "framework",
+      "hash": "sha256:44d440dcd94f56f4ef9bc3e0fc488456f9e687e67826025bb7109801bb88e55d"
+    },
+    ".claude/agents/test-writer.md": {
+      "origin": "framework",
+      "hash": "sha256:dde94a513fd5ffa8ae34cab7399ac425cf85074acb9f718a23f27131966d8c80"
+    },
+    ".claude/agents/tester.md": {
+      "origin": "framework",
+      "hash": "sha256:3418607814bb5442a068c9a057d1058310c4edc7a966cb9c50a75ef999e723aa"
+    },
+    ".codex/agents/documenter.toml": {
+      "origin": "framework",
+      "hash": "sha256:fc604d10106f83f7df020ef966033eba42c30e67753276ae471c13b17abd509f"
+    },
+    ".codex/agents/implementer.toml": {
+      "origin": "framework",
+      "hash": "sha256:2ec2fef1a4eaae32ee3d2f11a4a5b8960ca414e3516eb9d884483de71366e2d5"
+    },
+    ".codex/agents/orchestrator.toml": {
+      "origin": "framework",
+      "hash": "sha256:bfb46affc6844779460bc74f3ad35c0c711121b778322f0b3f5be7898ae5efd1"
+    },
+    ".codex/agents/planner.toml": {
+      "origin": "framework",
+      "hash": "sha256:0e07e93a2affb76cc690a789b8b890897fea1bd2d710cad6b24dfe0a6d5393dc"
+    },
+    ".codex/agents/researcher.toml": {
+      "origin": "framework",
+      "hash": "sha256:2c30284cc97f0c3a3e8e36426370419428d6f92f876e70716093129839f2318a"
+    },
+    ".codex/agents/reviewer.toml": {
+      "origin": "framework",
+      "hash": "sha256:da95e94665e8acb1a6755c8fe28691ed6fdf90b26cdd2cc854de320c6a68c9cf"
+    },
+    ".codex/agents/test-writer.toml": {
+      "origin": "framework",
+      "hash": "sha256:b8ef3b7b1abc557dfa983cd3bc98cfba6ec125ccf5f73428459a1e1814ad2685"
+    },
+    ".codex/agents/tester.toml": {
+      "origin": "framework",
+      "hash": "sha256:787b0c8d1293fe108ce813637d706731320244d49f583000036c0886e39d22a7"
+    },
+    ".cursor/agents/documenter.md": {
+      "origin": "framework",
+      "hash": "sha256:668efbfc81131482538a0ddcc046d7f1bad421770b811ae7cb053b909bd3f5fe"
+    },
+    ".cursor/agents/implementer.md": {
+      "origin": "framework",
+      "hash": "sha256:9f5eada980e83c51d25fa7f4201d3ba43d51d19afec3be7db0892e3b5c372a91"
+    },
+    ".cursor/agents/orchestrator.md": {
+      "origin": "framework",
+      "hash": "sha256:422eb50fe1096502057d4ff880e808daa62f9102fc3b6a8ba64d1118d47a1de1"
+    },
+    ".cursor/agents/planner.md": {
+      "origin": "framework",
+      "hash": "sha256:78bc0417c083f1889fdf86b6cb9e2eff6823f3c5b1508035a433d730570374b9"
+    },
+    ".cursor/agents/researcher.md": {
+      "origin": "framework",
+      "hash": "sha256:5e46c0e6007045d571e51fa365dd7a972e4960f9bfbd8f77f7476a29457e6402"
+    },
+    ".cursor/agents/reviewer.md": {
+      "origin": "framework",
+      "hash": "sha256:7924591e4974c596129284b6e59e7aeef9c171d1b8202f428df9efbc7b374722"
+    },
+    ".cursor/agents/test-writer.md": {
+      "origin": "framework",
+      "hash": "sha256:4424c679a09202afd7486663882445a8a33cdbe8acc9768c63b8fb1ccc9d74e4"
+    },
+    ".cursor/agents/tester.md": {
+      "origin": "framework",
+      "hash": "sha256:8a1de41c1a5a164bbbeff57712d94613ad209d4330420a85f1346ca2a30768b4"
+    }
+  }
+}

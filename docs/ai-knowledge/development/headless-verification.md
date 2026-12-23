@@ -1,0 +1,86 @@
+---
+last_updated: 2026-12-23
+owner: maintainer
+scope: Verifying the Unity project without the GUI (batchmode compile, tests, exit codes, Editor lock, license, offline APK check, YAML merge)
+---
+
+# Headless Unity verification
+
+Context: batchmode, -runTests, EditMode, PlayMode, NUnit XML, exit codes, zero tests, UnityLockfile, Unity CLI, Personal license, aapt2, INTERNET permission, UnityYAMLMerge.
+
+## Overview
+
+How an agent verifies Unity work without pressing Play, and how to read the results honestly. Rungs refer to the verification ladder in the root `AGENTS.md`. Nothing here has been run on this project yet: no editor is installed on the development machine as of December 2026, there are no test assemblies, and no wrapper scripts exist. Treat the commands as the intended procedure, and update this doc when they are first run.
+
+## Preconditions
+
+- **Editor**: 6000.0.85f2 with Android Build Support (see `DEV_SETUP.md`). Set `UNITY` to `<Hub installs location>/6000.0.85f2/Unity.app/Contents/MacOS/Unity`.
+- **License**: Unity Personal is activated only by signing in to Unity Hub; command-line serial and manual `.alf`/`.ulf` activation do not apply to Personal ([Unity: manage your license through the command line](https://docs.unity.com/en-us/engine/6000.7/manual/get-started/install-and-upgrade/licenses-and-activation/managing-your-unity-license)). Batchmode on the same macOS user then works per community reports, not per explicit Unity docs (unverified). Consequence: no Unity in GitHub-hosted CI; Unity verification is local.
+- **Project lock**: batchmode cannot open a project the GUI Editor has open. Check `SCS-Unity-Project/Temp/UnityLockfile`; if it exists, close the Editor or drive the running Editor through the Unity CLI (below).
+- **Tests need assemblies**: tests cannot reference `Assembly-CSharp`; test code lives in test `.asmdef`s referencing the Test Framework, and `com.unity.test-framework` must be in `Packages/manifest.json` (it is not yet) ([Test Framework: create a test assembly](https://docs.unity3d.com/Packages/com.unity.test-framework@1.4/manual/workflow-create-test-assembly.html)).
+
+## Commands
+
+```bash
+P="$PWD/SCS-Unity-Project"; mkdir -p artifacts          # artifacts/ is gitignored
+
+# Rung 1: import + compile (also creates .meta files for new assets)
+"$UNITY" -batchmode -nographics -quit -projectPath "$P" -logFile artifacts/import.log
+
+# Rung 2: EditMode tests. Do NOT pass -quit: the runner exits by itself
+"$UNITY" -batchmode -nographics -projectPath "$P" -runTests -testPlatform EditMode \
+  -testResults "$PWD/artifacts/editmode.xml" -logFile artifacts/editmode.log
+
+# Rung 3: PlayMode tests in the Editor (omit -nographics if rendering is involved)
+"$UNITY" -batchmode -projectPath "$P" -runTests -testPlatform PlayMode \
+  -testResults "$PWD/artifacts/playmode.xml" -logFile artifacts/playmode.log
+
+# Player tests on the phone (builds and installs a player: ask first, see root constraint 12)
+"$UNITY" -batchmode -projectPath "$P" -runTests -testPlatform Android -buildTarget Android \
+  -testResults "$PWD/artifacts/device.xml" -playerHeartbeatTimeout 600 -logFile artifacts/device.log
+```
+
+Other runner options: `-testFilter`, `-testCategory`, `-assemblyNames`, `-runSynchronously` (EditMode), `-orderedTestListFile`, `-testSettingsFile`, `-randomOrderSeed`, `-retry`, `-repeat` ([Test Framework 1.4 command line](https://docs.unity3d.com/Packages/com.unity.test-framework@1.4/manual/reference-command-line.html)). An Android build needs an Editor build script invoked with `-executeMethod` (none exists yet).
+
+## Exit codes and the zero-test trap
+
+From the Test Framework source (`Executer.cs` in 1.4.6, [mirror](https://github.com/needle-mirror/com.unity.test-framework)), not from its docs: `0` ok, `2` tests failed, `3` run error (including compile errors), `4` platform not found. A run in which **no test executed also exits 0**, so a typo in `-testFilter` or a missing test assembly looks like a pass. Always parse the NUnit XML:
+
+```sh
+xml=artifacts/editmode.xml
+total=$(sed -n 's/.*<test-run [^>]*total="\([0-9]*\)".*/\1/p' "$xml" | head -n 1)
+failed=$(sed -n 's/.*<test-run [^>]*failed="\([0-9]*\)".*/\1/p' "$xml" | head -n 1)
+if [ -n "$total" ] && [ "$total" -gt 0 ] && [ "${failed:-1}" -eq 0 ]; then
+  echo "PASS: $total tests"; else echo "FAIL: total=${total:-missing} failed=${failed:-missing}"; fi
+```
+
+Report the counts, not just "tests pass". Rung 1 also needs a clean log: search `artifacts/import.log` for `error CS` and `Scripts have compiler errors`.
+
+## When the Editor is open: Unity CLI
+
+The standalone Unity CLI (`unity`) can drive a running Editor: `unity command test run --wait --timeout 1200` exits 8 on failing tests, `unity command script recompile --wait` exits 6 on a compile failure, and 14 means timeout ([Unity CLI editor/project commands](https://docs.unity.com/en-us/unity-cli/reference/editor-project-commands)). Install it with `UNITY_CLI_SKIP_SETUP=1` so it does not auto-configure agents and plugins. Its `script eval` runs arbitrary C# in the Editor and cannot be disabled, only hidden from `unity mcp` with `--exclude-tools` ([Unity CLI security](https://docs.unity.com/en-us/unity-cli/unity-cli-security)). Not installed or adopted yet.
+
+## Offline check of an APK
+
+- Manifest: `aapt2 dump permissions <apk>` (Android SDK build-tools bundled with the Unity Android module) must not list `android.permission.INTERNET` for a release build. Which settings and packages add it (the Internet Access player setting, networking APIs, profiler connection in development builds) has not been checked on this project yet, so check the release configuration itself.
+- Behavior: run a session with the phone in airplane mode (glasses still attached). Toggling airplane mode from the Mac (`adb shell cmd connectivity airplane-mode enable`) is a settings change: ask first.
+
+## Unity YAML merges
+
+`.gitattributes` maps Unity YAML to the `unityyamlmerge` driver. Define it in **local** git config only, because the path depends on where the editor is installed (Smart Merge ships at `Unity.app/Contents/Tools/UnityYAMLMerge`; [Unity Smart Merge](https://docs.unity.com/en-us/engine/6000.0/manual/get-started/project-configuration/version-control/smart-merge)):
+
+```sh
+git config merge.unityyamlmerge.name "Unity SmartMerge"
+git config merge.unityyamlmerge.driver "'<editor>/Unity.app/Contents/Tools/UnityYAMLMerge' merge -h -p --force %O %B %A %A"
+git config merge.unityyamlmerge.recursive binary
+```
+
+The driver line is a community pattern, not an official snippet. Without it git uses its normal text merge. Either way, agents stop and ask on a conflict in `.unity`/`.prefab`/`.asset`.
+
+## Related Documentation
+
+- [Device debugging](./device-debugging.md): wireless adb, logcat, profiler, Control Glasses launch
+- [DEV_SETUP.md](../../../DEV_SETUP.md): editor install and version decision
+- [TECHNICAL_DESIGN.md](../../../TECHNICAL_DESIGN.md): what the tests should eventually cover
+
+Last Updated: December 2026

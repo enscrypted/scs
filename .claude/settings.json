@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(adb devices*)",
+      "Bash(adb get-state*)",
+      "Bash(adb get-serialno*)",
+      "Bash(adb version*)",
+      "Bash(adb server-status*)",
+      "Bash(adb mdns check*)",
+      "Bash(adb mdns services*)",
+      "Bash(adb logcat *)",
+      "Bash(adb shell getprop*)",
+      "Bash(adb shell dumpsys *)",
+      "Bash(adb shell wm size*)"
+    ],
+    "ask": [
+      "Bash(adb install *)",
+      "Bash(adb install-multiple *)",
+      "Bash(adb uninstall *)",
+      "Bash(adb reboot*)",
+      "Bash(adb shell reboot*)",
+      "Bash(adb root*)",
+      "Bash(adb unroot*)",
+      "Bash(adb tcpip *)",
+      "Bash(adb usb*)",
+      "Bash(adb pair *)",
+      "Bash(adb connect *)",
+      "Bash(adb disconnect*)",
+      "Bash(adb push *)",
+      "Bash(adb pull *)",
+      "Bash(adb forward *)",
+      "Bash(adb reverse *)",
+      "Bash(adb shell pm *)",
+      "Bash(adb shell cmd *)",
+      "Bash(adb shell settings *)",
+      "Bash(adb shell am *)",
+      "Bash(adb shell input *)",
+      "Bash(adb shell rm *)",
+      "Bash(adb shell svc *)",
+      "Bash(adb shell perfetto *)",
+      "Bash(adb shell screencap*)",
+      "Bash(adb exec-out screencap*)",
+      "Bash(adb shell screenrecord*)",
+      "Bash(adb emu *)",
+      "Bash(adb sideload *)",
+      "Bash(adb shell)",
+      "Bash(scrcpy*)",
+      "Bash(git push *)",
+      "Bash(git lfs *)",
+      "Bash(rm -rf *)",
+      "Read(/SCS-Unity-Project/Library/**)",
+      "Edit(/SCS-Unity-Project/ProjectSettings/**)",
+      "Edit(/SCS-Unity-Project/Packages/manifest.json)",
+      "Edit(/SCS-Unity-Project/Packages/packages-lock.json)",
+      "Edit(**/*.unity)",
+      "Edit(**/*.prefab)"
+    ],
+    "deny": [
+      "Read(/.env)",
+      "Read(/.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*.keystore)",
+      "Read(**/*.jks)",
+      "Read(**/keystore.properties)",
+      "Read(**/*.p12)",
+      "Edit(/.env)",
+      "Edit(**/*.keystore)",
+      "Edit(**/*.jks)",
+      "Edit(**/keystore.properties)",
+      "Edit(**/*.meta)",
+      "Edit(/SCS-Unity-Project/Library/**)",
+      "Edit(/SCS-Unity-Project/Packages/com.xreal.xr/**)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push *--force*)",
+      "Bash(git push * -f*)",
+      "Bash(git reset --hard*)",
+      "Bash(git clean*)",
+      "Bash(git filter-branch*)",
+      "Bash(git filter-repo*)",
+      "Bash(git lfs migrate*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "sh -c 'r=\"$CLAUDE_PROJECT_DIR\"; s=\"$r/.agent-harness/hooks/claude/pre-commit-guard.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/claude/pre-commit-guard.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\"; fi; cat >/dev/null; exit 0'",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'r=\"$CLAUDE_PROJECT_DIR\"; s=\"$r/.agent-harness/hooks/claude/subagent-guard.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/claude/subagent-guard.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\" claude-code; fi; cat >/dev/null; exit 0'",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'r=\"$CLAUDE_PROJECT_DIR\"; s=\"$r/.agent-harness/hooks/claude/session-start-doctor.sh\"; if [ ! -f \"$s\" ]; then r=$(git -C \"${r:-.}\" worktree list --porcelain 2>/dev/null | sed -n \"1s/^worktree //p\"); s=\"$r/.agent-harness/hooks/claude/session-start-doctor.sh\"; fi; if [ -n \"$r\" ] && [ -f \"$s\" ]; then exec sh \"$s\"; fi; cat >/dev/null; exit 0'",
+            "timeout": 30,
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}
