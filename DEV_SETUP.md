@@ -16,7 +16,7 @@ The checked-in `SCS-Unity-Project` is an **empty Unity project shell**: no scene
 | IDE | Rider 2026.3.2 (free non-commercial license) or VS Code with the Unity extension | C# editing and debugging | Rider 2025.1.2 is unverified with Unity 6.3/6.7; update before evaluating those lines |
 | .NET SDK | 11.0.101 | `csharp-ls` 0.30.0 and CSharpier 1.4.3 (both need .NET 11) | Optional; Unity itself does not need a system .NET SDK. Language servers also need the `.csproj` files an IDE package generates |
 | Unity CLI (`unity`) | 1.4.0, macOS 14+ | Scripted editor/module installs; driving an open Editor | Install with `UNITY_CLI_SKIP_SETUP=1` so it does not auto-configure agents. Shares its install path with the Hub |
-| Android Studio | Rabbit 3 (2026.2.3) Patch 1, Apple-chip build | Optional: Kotlin/C++ plugin projects, native debugging, profiler | About 8 GB free disk required |
+| Android Studio | Rabbit 3 (2026.2.3) Patch 1 (build AI-262.10968.63.2623.17261753), Apple-chip build | Kotlin/C++ plugin projects, native debugging, profiler | Installed on the dev drive (section 3); about 3.2 GB plus its SDK |
 | Python | 3.13, in a venv | Evaluation and audio-analysis tools (section 10) | Never install packages globally |
 | scrcpy | 5.2 | Optional: mirror and tap the phone while wearing the glasses | |
 | Chrome | current | Glasses firmware updates (WebUSB) | |
@@ -45,8 +45,12 @@ Example layout (volume name without spaces):
   Unity/cache/upm/              cacheRoot in ~/.upmconfig.toml (GUI apps ignore shell env vars)
   Unity/cache/GiCache/          Unity Preferences > GI Cache
   gradle/                       Gradle user home: GRADLE_USER_HOME in the shell profile, plus
-                                launchctl setenv (e.g. a login LaunchAgent) for Dock-launched Unity
-  Android/sdk/                  only if Android Studio or a standalone SDK is used (ANDROID_HOME)
+                                launchctl setenv from a login LaunchAgent for Dock-launched apps
+                                (it must run in the GUI/Aqua session; a terminal's launchctl may not)
+  Applications/                Android Studio (brew install --cask --appdir=/Volumes/<DevDrive>/Applications android-studio)
+  Android/sdk/                  Android Studio's own SDK (choose it in the setup wizard; never point Studio at Unity's bundled SDK)
+  Android/avd/                  emulator images (ANDROID_AVD_HOME)
+  Android/studio/               idea.properties (STUDIO_PROPERTIES) moving Studio's system, log and plugin dirs to the drive
   vendor/xreal/                 downloaded XREAL SDK archives (outside git)
   models/                       ASR/vision models (outside git)
   recordings/                   consenting/synthetic session recordings (outside git)
