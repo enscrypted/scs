@@ -10,7 +10,7 @@ This file is scoped to `SCS-Unity-Project/` only. It is **additive to the root `
 
 ## Scope summary
 
-The Unity 6 (6000.0.85f2) Android project for SCS. Today it is an empty shell: `Packages/manifest.json` has no dependencies, `Assets/` is empty, and `ProjectSettings/` holds only `ProjectVersion.txt`. The first Editor open generates the remaining settings; review them before committing (below).
+The Unity 6 (6000.0.85f2) Android project for SCS. It has been opened and configured for Android (first-open settings committed), but has no scenes or app code yet. `Assets/SCS/Editor/ProjectSettingsSetup.cs` re-applies the reviewed settings (**SCS > Apply Project Settings**, or batchmode `-executeMethod SCS.Editor.ProjectSettingsSetup.Apply` with `-buildTarget Android`); change settings there, not by hand.
 
 ## Key files
 
@@ -41,7 +41,7 @@ Create the layout only when the first feature needs it; folders are committed wi
 
 ## Local conventions
 
-- **Packages**: add only what a feature needs, with its license noted in the PR. Expected first additions: `com.unity.test-framework`, an IDE package (`com.unity.ide.rider` or `com.unity.ide.visualstudio`, which also generates `.csproj` for language servers), XR Plug-in Management and XR Core Utils (XREAL dependencies). Never paste a full legacy module list.
+- **Packages**: add only what a feature needs, with its license noted in the PR. Expected first additions: `com.unity.test-framework`, an IDE package (`com.unity.ide.rider` or `com.unity.ide.visualstudio`, which also generates `.csproj` for language servers), XR Plug-in Management and XR Core Utils (XREAL dependencies). The XREAL package also needs the built-in uGUI, Android JNI, Audio, ImageConversion, Animation and Video modules (its code uses them unconditionally; without them it fails to compile). Never paste a full legacy module list.
 - **First-open settings** (one dedicated, reviewed commit): Android target, IL2CPP, ARM64 only, OpenGL ES3 only, minimum API per the XREAL SDK in use (29 for 3.1.0), Force Text serialization, Visible Meta Files, package name, Internet Access not required. Disable XREAL **Support Multi Resume** (Samsung Android 16+ requirement in the 3.1.9 Preview notes).
 - **XREAL runtime facts**: Eye camera frames, glasses audio capture and real 6DoF exist only on device (the SDK compiles them out in the Editor). Request the Android CAMERA permission before the USB permission. The app is launched from Control Glasses; a plain `adb` launch may not enter the glasses session (unverified, test it).
 - **Sensor interfaces**: code reads frames, audio and pose through interfaces with timestamped samples (root "Testing Approach"); device implementations live in `SCS.XREAL`/`SCS.Android`, replay implementations in `SCS.Replay`.

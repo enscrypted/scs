@@ -2,7 +2,7 @@
 
 The checked-in `SCS-Unity-Project` is an **empty Unity project shell**: no scene, app scripts, speech model, XREAL SDK, or Android plugin. This guide sets up a macOS (Apple silicon) development machine, the Galaxy S25 and the XREAL One Pro + Eye. Versions below were checked on 2026-12-23; look up the current version of each tool at install time and record what you installed.
 
-**Current state (2026-12-23):** the reference Mac has an external APFS dev drive (section 3) with Unity 6000.0.85f2 (Apple silicon) and its Android modules installed via the Unity CLI, the XREAL SDK 3.1.9 Preview embedded locally (gitignored), the package and Gradle caches on the drive, scrcpy, and the Python evaluation venv. Control Glasses 3.1.2 Preview is installed on the phone and wireless adb works. Not done yet: Unity Personal sign-in, the first project open (so no generated settings are committed), glasses firmware check, and the first XREAL test build.
+**Current state (2026-12-23):** the reference Mac has an external APFS dev drive (section 3) with Unity 6000.0.85f2 (Apple silicon) and its Android modules installed via the Unity CLI, the XREAL SDK 3.1.9 Preview embedded locally (gitignored), the package and Gradle caches on the drive, scrcpy, and the Python evaluation venv. Control Glasses 3.1.2 Preview is installed on the phone and wireless adb works. The project has been opened, its first-open settings applied with **SCS > Apply Project Settings** and committed, and it compiles cleanly with the XREAL package. Not done yet: glasses firmware check and the first XREAL test build.
 
 ## 1. Toolchain checklist
 
@@ -123,4 +123,4 @@ Phone model and Android build (`adb shell getprop ro.build.fingerprint`), glasse
 
 ## Current verification limit
 
-No Unity editor is installed yet, so this shell has been checked structurally only, never opened or built. `Packages/manifest.json` is intentionally empty and Unity populates generated settings on first open. Do not interpret opening a blank Unity scene as a functioning SCS build.
+The project opens and compiles in 6000.0.85f2 with XREAL SDK 3.1.9 Preview, but no APK has been built or run on the phone and glasses yet. Do not interpret a clean compile or a blank scene as a functioning SCS build.
