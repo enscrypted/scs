@@ -57,7 +57,7 @@ skill changing. Each detector is also runnable on its own
 | Detector | Contract |
 |---|---|
 | `brevity-budget` | AGENTS.md/CLAUDE.md stay under 150 lines; skill bodies under 500 lines |
-| `claude-single-source` | every CLAUDE.md is the `@AGENTS.md` import form, not a drifting hand copy |
+| `claude-single-source` | every CLAUDE.md is the `@AGENTS.md` import form, not a drifting hand copy. Never regenerate a customized one: move its unique content into AGENTS.md (or the KB / a nested pair) first |
 | `harness-version` | installed Claude Code, Codex, and Cursor versions satisfy the capability baseline; runs each CLI under a scratch `HOME`, runs only Cursor's own CLI (`cursor-agent`, or an `agent` inside a Cursor install), and is skipped (INFO) at session start |
 | `hook-health` | hook syntax, process filters, executability, and resolution paths agree |
 | `kb-index` | every `docs/ai-knowledge/` document is reachable from `README.md`, directly or through a linked sub-index (e.g. mistake-log categories), and the index links no missing files; findings are `FAIL` under `--strict` |
@@ -68,8 +68,8 @@ skill changing. Each detector is also runnable on its own
 | `skill-parity` | `.claude/skills/` and `.agents/skills/` mirrors have identical content |
 | `skill-registration` | skills on disk are referenced in AGENTS.md and TRIGGER-CHECKLIST.md |
 | `skill-spec` | skill frontmatter (name matches dir, description 1-1024 chars) and body budgets |
-| `staleness` | context documents carry `last_updated` metadata and are not stale |
-| `submodule-lag` | consumer submodule and lock metadata are not behind the harness origin; unread changelog notes surface |
+| `staleness` | context documents carry `last_updated` metadata and are not stale; a 1.x `**Last Updated**` footer counts (INFO: convert it when you next edit the doc); never mass-edits docs |
+| `submodule-lag` | consumer submodule and lock metadata are not behind the harness origin; unread changelog notes surface; an uninitialized submodule is a `WARN` (run `git submodule update --init`), never compared |
 
 `brevity-budget`, `skill-registration`, `orphaned-agents`, and `staleness` are
 advisory: `WARN` lines and exit 0, also under `--strict`. `nested-pair-integrity`

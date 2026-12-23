@@ -21,7 +21,9 @@ HIGH-CONTEXT: repo AGENTS.md (if present), harness changelog, current harness co
    files, and `git status`.
 2. Decide which case this is:
    - **New install**: no harness submodule yet.
-   - **Upgrade**: `.agent-harness/` exists → use `upgrade-framework` instead.
+   - **Upgrade**: `.agent-harness/` exists → use `upgrade-framework` instead
+     (its Step 1 initializes an empty submodule directory first and handles a
+     pinned commit that no longer exists upstream).
    - **agent-harness 1.x install**: `.ai-framework/` exists → use `upgrade-framework`; its mechanical step renames the submodule to `.agent-harness/` and rewrites references.
 3. Do not discard dirty work or repo-specific instructions. If the tree has
    unrelated changes, work in a separate branch or worktree; never stash or
@@ -41,8 +43,16 @@ anyone cloning this repo with submodules (and CI, via the
 
 ```sh
 git submodule add https://github.com/<you>/agent-harness.git .agent-harness
-git -C .agent-harness log -1 --format='%h %s'
+if [ "$(git -C .agent-harness rev-parse --show-toplevel 2>/dev/null)" = "$(cd .agent-harness && pwd -P)" ]; then
+  git -C .agent-harness log -1 --format='%h %s'
+else
+  echo "STOP: .agent-harness is not a checkout; git -C would act on this repository" >&2
+fi
 ```
+
+Never run `git -C .agent-harness ...` (or any harness script) until that
+check passes: an empty or uninitialized directory makes git act on the
+consumer repository instead.
 
 Optionally pin a release branch: `git config -f .gitmodules submodule..agent-harness.branch <branch>`.
 Fresh clones of the consumer then need `git submodule update --init`; say so
@@ -172,7 +182,8 @@ sh .agent-harness/scripts/doctor/run-doctor.sh .
    `skills-lock.json`, `.gitignore`, the files under `.agents/`, `.claude/`,
    `.codex/`, `.cursor/`, `.agent/rules/`, `docs/ai-commands/`,
    `docs/ai-knowledge/`, `.plans/`, and `.mcp.json`. Stage it with the loop in
-   `upgrade-framework` Step 8 (same list file, same codes), then add by name
+   `upgrade-framework` Step 8 (same list file, same codes; the snippet is
+   safe in sh, bash and zsh; `A` = new, not in `HEAD`), then add by name
    any file you edited yourself afterwards (for example `.gitattributes`).
    Never `git add -A`, `git add .`, or a bare directory. Then run
    `pre-commit-check` on the staged set and commit with a plain

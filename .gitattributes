@@ -9,6 +9,7 @@
 # conflicts in these files by hand: stop and ask.
 *.unity          text eol=lf merge=unityyamlmerge
 *.prefab         text eol=lf merge=unityyamlmerge
+# Assumes Force Text serialization; a binary-serialized .asset (e.g. baked lighting) must be marked binary instead.
 *.asset          text eol=lf merge=unityyamlmerge
 *.meta           text eol=lf merge=unityyamlmerge
 *.mat            text eol=lf merge=unityyamlmerge

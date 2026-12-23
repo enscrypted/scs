@@ -231,20 +231,20 @@ plan/{slug} --title … --body-file …`. Otherwise print the compare URL — fo
 GitHub `https://github.com/{owner}/{repo}/compare/{base}...plan/{slug}?expand=1`
 — or, for other hosts, the exact "open a merge request from `plan/{slug}` into
 `{base}`" instruction. Derive `{owner}/{repo}` from the remote URL, which may be
-HTTPS or SSH and may end in `.git` (POSIX `sh`):
+HTTPS or SSH and may end in `.git` (POSIX `sh`, also safe pasted into zsh):
 
 ```sh
 base="{base}"; head="plan/{slug}"
 url=$(git remote get-url origin)
 case "$url" in
-  git@*:*) rest=${url#*@}; host=${rest%%:*}; path=${rest#*:} ;;        # git@github.com:owner/repo.git
+  git@*:*) rest=${url#*@}; host=${rest%%:*}; repo_path=${rest#*:} ;;   # git@github.com:owner/repo.git
   ssh://*|http://*|https://*)
-    rest=${url#*://}; rest=${rest#*@}; host=${rest%%/*}; host=${host%%:*}; path=${rest#*/} ;;
-  *) host=""; path="" ;;
+    rest=${url#*://}; rest=${rest#*@}; host=${rest%%/*}; host=${host%%:*}; repo_path=${rest#*/} ;;
+  *) host=""; repo_path="" ;;
 esac
-path=${path%/}; path=${path%.git}
-if [ "$host" = github.com ] && [ -n "$path" ]; then
-  echo "https://github.com/$path/compare/$base...$head?expand=1"
+repo_path=${repo_path%/}; repo_path=${repo_path%.git}
+if [ "$host" = github.com ] && [ -n "$repo_path" ]; then
+  echo "https://github.com/$repo_path/compare/$base...$head?expand=1"
 else
   echo "Open a merge request from $head into $base on ${host:-your git host}."
 fi

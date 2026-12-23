@@ -1,7 +1,8 @@
 {
   "lockfileVersion": 2,
   "generatedAt": "2026-12-23",
-  "frameworkCommit": "779bef89bc7bb5c99731ad48699ce317a1171f93",
+  "frameworkCommit": "788d3fe78e35eac68f05bcabfa71cba5c8edaeb7",
+  "frameworkVersion": "2.0.1",
   "skills": {
     "add-defect": {
       "origin": "framework",
@@ -27,8 +28,8 @@
     "check-kb-index": {
       "origin": "framework",
       "source": ".agent-harness/skills/check-kb-index",
-      "frameworkHash": "sha256:960a3f1f10d80f630301f385d444a40a7eb4c0a32b95580493cdb1fe26c51747",
-      "localHash": "sha256:960a3f1f10d80f630301f385d444a40a7eb4c0a32b95580493cdb1fe26c51747",
+      "frameworkHash": "sha256:2febd66b7f6e777cd3144c6f57b1f40baa75f553fe715b48d223be55cf8f558c",
+      "localHash": "sha256:2febd66b7f6e777cd3144c6f57b1f40baa75f553fe715b48d223be55cf8f558c",
       "syncedAt": "2026-12-23"
     },
     "check-test-coverage": {
@@ -48,15 +49,15 @@
     "create-bug-plan": {
       "origin": "framework",
       "source": ".agent-harness/skills/create-bug-plan",
-      "frameworkHash": "sha256:b22ff8b4f99fca2d6de2d307b2063f1e346215e7155ebefca2f23f09775d1306",
-      "localHash": "sha256:b22ff8b4f99fca2d6de2d307b2063f1e346215e7155ebefca2f23f09775d1306",
+      "frameworkHash": "sha256:740d187c71179dd3ebb76634d89a4c7f2a2a46b14e5db0a6c139cf994f0849a3",
+      "localHash": "sha256:740d187c71179dd3ebb76634d89a4c7f2a2a46b14e5db0a6c139cf994f0849a3",
       "syncedAt": "2026-12-23"
     },
     "create-plan": {
       "origin": "framework",
       "source": ".agent-harness/skills/create-plan",
-      "frameworkHash": "sha256:3e84b08d8620490db8021d4a1d71ecb2fe2731bb3d0604009b500ae457e8ebe8",
-      "localHash": "sha256:3e84b08d8620490db8021d4a1d71ecb2fe2731bb3d0604009b500ae457e8ebe8",
+      "frameworkHash": "sha256:106369a2050454e3a090149e84f611f2584675936c77eb67b59dc4f110c06a0c",
+      "localHash": "sha256:106369a2050454e3a090149e84f611f2584675936c77eb67b59dc4f110c06a0c",
       "syncedAt": "2026-12-23"
     },
     "document-solution": {
@@ -90,8 +91,8 @@
     "framework-doctor": {
       "origin": "framework",
       "source": ".agent-harness/skills/framework-doctor",
-      "frameworkHash": "sha256:3a6f8dc39beef6ab0be8aff436f6189f7d962a9cc3daf52ffb942e4964ddcd9e",
-      "localHash": "sha256:3a6f8dc39beef6ab0be8aff436f6189f7d962a9cc3daf52ffb942e4964ddcd9e",
+      "frameworkHash": "sha256:4190e901651c334713452aa7e480cf828ffdb415d20d48a4f2f321f7bac92f3f",
+      "localHash": "sha256:4190e901651c334713452aa7e480cf828ffdb415d20d48a4f2f321f7bac92f3f",
       "syncedAt": "2026-12-23"
     },
     "grill": {
@@ -118,8 +119,8 @@
     "log-mistake": {
       "origin": "framework",
       "source": ".agent-harness/skills/log-mistake",
-      "frameworkHash": "sha256:3b6046b712a2e645cb2abf72324d863c424546d56ed1ce02688ada29196ce116",
-      "localHash": "sha256:3b6046b712a2e645cb2abf72324d863c424546d56ed1ce02688ada29196ce116",
+      "frameworkHash": "sha256:5711d4456ce3175768eaeb807b297a5a3d8c5f054aa7a5baf2287637a0e57b1e",
+      "localHash": "sha256:5711d4456ce3175768eaeb807b297a5a3d8c5f054aa7a5baf2287637a0e57b1e",
       "syncedAt": "2026-12-23"
     },
     "manage-contracts": {
@@ -153,8 +154,8 @@
     "review-mistakes": {
       "origin": "framework",
       "source": ".agent-harness/skills/review-mistakes",
-      "frameworkHash": "sha256:212623177e0a28608d8e74a34ff4ef88bae4e32f158ca5bb9b4a8c74809feb00",
-      "localHash": "sha256:212623177e0a28608d8e74a34ff4ef88bae4e32f158ca5bb9b4a8c74809feb00",
+      "frameworkHash": "sha256:d5e1fd6b80f93ee2d58487972face56fd24b52eb2ea36cecedd56932e97be555",
+      "localHash": "sha256:d5e1fd6b80f93ee2d58487972face56fd24b52eb2ea36cecedd56932e97be555",
       "syncedAt": "2026-12-23"
     },
     "run-scenarios": {
@@ -167,8 +168,8 @@
     "save-session": {
       "origin": "framework",
       "source": ".agent-harness/skills/save-session",
-      "frameworkHash": "sha256:d30366efe027740592d75fc54e12b547f695c955f9ad4c525c251a7ab81143cf",
-      "localHash": "sha256:d30366efe027740592d75fc54e12b547f695c955f9ad4c525c251a7ab81143cf",
+      "frameworkHash": "sha256:26ccc996d2b4e13fae07efd00a3c49de0aa336cbba4d16062d4b2c193a555853",
+      "localHash": "sha256:26ccc996d2b4e13fae07efd00a3c49de0aa336cbba4d16062d4b2c193a555853",
       "syncedAt": "2026-12-23"
     },
     "session-end-checklist": {
@@ -181,8 +182,8 @@
     "setup-repo": {
       "origin": "framework",
       "source": ".agent-harness/skills/setup-repo",
-      "frameworkHash": "sha256:d9aeeab5dbd43e35a70bc4e4a9523f1b02fa2b2d53639b72b483c49d830f0bf1",
-      "localHash": "sha256:d9aeeab5dbd43e35a70bc4e4a9523f1b02fa2b2d53639b72b483c49d830f0bf1",
+      "frameworkHash": "sha256:5ec1b657b0772de37d28ffe4dd7ea66f52fe735016d34971d9af97a360ffcdf8",
+      "localHash": "sha256:5ec1b657b0772de37d28ffe4dd7ea66f52fe735016d34971d9af97a360ffcdf8",
       "syncedAt": "2026-12-23"
     },
     "transition-plan": {
@@ -195,15 +196,15 @@
     "upgrade-framework": {
       "origin": "framework",
       "source": ".agent-harness/skills/upgrade-framework",
-      "frameworkHash": "sha256:9c67cb8d56843070a6410ea105910a7251ac10e42fe432013b715f28d365d18a",
-      "localHash": "sha256:9c67cb8d56843070a6410ea105910a7251ac10e42fe432013b715f28d365d18a",
+      "frameworkHash": "sha256:54ccff7eb7f5c4dec7afe53858858372fd57d4ac6d5d997c955daba4ce4a8463",
+      "localHash": "sha256:54ccff7eb7f5c4dec7afe53858858372fd57d4ac6d5d997c955daba4ce4a8463",
       "syncedAt": "2026-12-23"
     },
     "write-scenarios": {
       "origin": "framework",
       "source": ".agent-harness/skills/write-scenarios",
-      "frameworkHash": "sha256:95b7f7deeb37f758bc15584a45519920235186a9cd9e535b95d1e7e304dca96d",
-      "localHash": "sha256:95b7f7deeb37f758bc15584a45519920235186a9cd9e535b95d1e7e304dca96d",
+      "frameworkHash": "sha256:10d0d1827b2821f2d023bb59fc0be3b43b52039367fb177012d51126a9b6a4a2",
+      "localHash": "sha256:10d0d1827b2821f2d023bb59fc0be3b43b52039367fb177012d51126a9b6a4a2",
       "syncedAt": "2026-12-23"
     }
   },

@@ -85,7 +85,7 @@ plan branch → base, at completion (plan-lifecycle.md sections 6 and 8).
 
 | Contract | Purpose | Status | Consumed By |
 |----------|---------|--------|-------------|
-| [{name}.md](contracts/{name}.md) | [What it defines] | draft | [task paths] |
+| `contracts/{name}.md` | [What it defines] | draft | [task paths] |
 
 ## Key Files
 

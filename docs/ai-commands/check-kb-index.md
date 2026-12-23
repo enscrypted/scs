@@ -27,11 +27,13 @@ LOW-CONTEXT: AGENTS.md only
 | `docs/ai-knowledge/<category>/*.md` | Yes | Normal KB docs |
 | `docs/ai-knowledge/ai-patterns/mistake-log.md` | Yes | Entry point for the mistake log |
 | `docs/ai-knowledge/ai-patterns/mistake-log/*.md` (category tables, `retired.md`) | No | Indexed by `mistake-log.md`; maintained by `log-mistake` / `review-mistakes` |
-| `docs/ai-knowledge/sessions/*.md` | No | `sessions/README.md` is their index; maintained by `save-session` / `cleanup-sessions` |
+| `docs/ai-knowledge/sessions/README.md` | Yes, one static row in the Sessions section | The sessions index |
+| `docs/ai-knowledge/sessions/*.md` (handoffs) | No | Listed in `sessions/README.md`; maintained by `save-session` / `cleanup-sessions` |
 | `docs/ai-knowledge/README.md` | No | This is the index |
 
-The main index may keep a single static link to `sessions/README.md`; do not
-list individual session files.
+Every session file must stay reachable through `sessions/README.md`. Never
+drop one from the main index before it has a row there (an index migrated from
+agent-harness 1.x often lists sessions directly).
 
 ## Instructions
 
@@ -46,8 +48,8 @@ find docs/ai-knowledge \
 - Category (from directory): `architecture/`, `features/`, `integrations/`, etc.
 - Filename (without extension)
 - "Context" line (from file header): "Read when..."
-- Last modified date: `git log -1 --format=%cs -- <file>`, falling back to the
-  file's modification time for uncommitted files
+- Last updated (ISO `YYYY-MM-DD`): the doc's `last_updated:` frontmatter, else
+  `git log -1 --format=%cs -- <file>`, else today for an uncommitted new file
 
 ### Step 3: Load current README.md index
 - Parse existing index table(s)
@@ -58,7 +60,14 @@ find docs/ai-knowledge \
 - **Removed files**: In index but not in file system
 - **Stale dates**: Index date doesn't match file's last modified
 - **Excluded files listed**: session files or mistake-log category tables that
-  appear in the main index (remove them; see "What the index covers")
+  appear in the main index. Move, don't drop: add each session file missing
+  from `sessions/README.md` to its "Active Sessions" table (create the file
+  from `.agent-harness/knowledge-base/sessions/README.md` if needed) and make
+  sure the main index links `sessions/README.md`; a category table may leave
+  the main index only if `ai-patterns/mistake-log.md` links it. Then remove the
+  rows from the main index (see "What the index covers")
+- **Date format**: rows dated `Mon YYYY` or `Month YYYY` (older indexes):
+  rewrite them as ISO `YYYY-MM-DD` while you are there
 
 ### Step 5: Generate updated index sections
 
@@ -67,7 +76,7 @@ For each category, create/update table:
 ### Architecture
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [doc-name](architecture/doc-name.md) | Context trigger | Mon YYYY |
+| [doc-name](./architecture/doc-name.md) | Context trigger | YYYY-MM-DD |
 ```
 
 A doc with no `**Context**:` line gets "(no context line)" in the "When to
@@ -91,7 +100,7 @@ Removed:
 - bugfixes/old-issue.md (file deleted)
 
 Updated dates:
-~ architecture/component-model.md (Mon YYYY → Mon YYYY)
+~ architecture/component-model.md (2026-10-02 → 2026-12-23)
 
 Index now has N documents across M categories.
 ```

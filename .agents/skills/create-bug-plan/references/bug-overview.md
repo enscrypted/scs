@@ -26,7 +26,7 @@
 ## Root Cause
 
 [2-5 sentences: the actual root cause with file, line, and what the code does
-wrong. Full detail: [investigation.md](investigation.md).]
+wrong. Full detail: `investigation.md`.]
 
 ## Affected Systems
 
@@ -106,5 +106,5 @@ from the plan branch tip and merged back locally (`--no-ff`) after review
 ## References
 
 - **Issue**: [link or "none"]
-- **Investigation**: [investigation.md](investigation.md)
+- **Investigation**: `investigation.md`
 - **Related**: [links]

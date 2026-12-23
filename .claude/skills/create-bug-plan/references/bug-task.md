@@ -28,7 +28,7 @@
 - [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived`
 - [ ] This task's `status.md` is not already `in-progress` or `complete` (if it is, investigate first)
 - [ ] If `Issue` is set, read it — description and every comment
-- [ ] Read [investigation.md](../investigation.md) for the root cause, origin, and test gap
+- [ ] Read the plan's `investigation.md` for the root cause, origin, and test gap
 - [ ] Read the referenced docs:
   - [path/to/relevant-doc.md]
 

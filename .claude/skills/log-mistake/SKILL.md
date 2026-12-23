@@ -97,6 +97,11 @@ data-and-migrations, `convention` → conventions, `integration` →
 tooling-and-env, `logic`/`api`/`performance` → other (full table:
 `review-mistakes` migration reference). Create a new category only if none fits:
 kebab-case name, a new file with the Step 5 header, and a new index row.
+Suggested names for the repo's stack (AGENTS.md Project Context), so repos
+converge: Unity, Android or other native/mobile → `platform-and-build`
+(Gradle, manifests, signing, IL2CPP stripping, store rules) and
+`native-interop` (JNI, P/Invoke, callback threading); web front end →
+`ui-and-accessibility`. Database issues stay in `data-and-migrations`.
 
 ### Step 4: Sanitize and check for duplicates
 

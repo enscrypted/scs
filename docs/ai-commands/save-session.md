@@ -43,10 +43,13 @@ Save to `docs/ai-knowledge/sessions/[filename]` using `references/session-templa
 Do not paste secrets, tokens, credentials, or personal data into the doc; it is committed. Reference where a value lives instead.
 
 ### Step 4: Update sessions index
-- Read `docs/ai-knowledge/sessions/README.md` (create it with an "Active Sessions" table if missing)
-- Add or update the entry in the "Active Sessions" table
-- Save updated README
-- Run `check-kb-index` if the repo's KB index lists the sessions directory
+- Read `docs/ai-knowledge/sessions/README.md`. If it is missing, create it from
+  `.agent-harness/knowledge-base/sessions/README.md` (an "Active Sessions"
+  table of `| [file-stem](./file.md) | Topic | YYYY-MM-DD |` rows).
+- Add or update this session's row in the "Active Sessions" table.
+- The main index (`docs/ai-knowledge/README.md`) links only
+  `sessions/README.md`, never a session file. If that link is missing, add it
+  to its Sessions section and run `check-kb-index`.
 
 ### Step 5: Confirm to user
 ```text

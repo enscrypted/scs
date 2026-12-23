@@ -108,7 +108,8 @@ The consuming repo's `.qa/shared-steps.md` should include a
 2. Lists the roles and their `{PREFIX}` values (the table above, adapted to
    the app's actual roles)
 3. Documents how shared login steps reference credentials
-   (e.g. `[Login as Admin](#shared-login-as-admin)`)
+   (e.g. a "Login as Admin" link to the `#shared-login-as-admin` heading in
+   `.qa/shared-steps.md`)
 
 The harness does not ship a repo-specific `shared-steps.md` — that file
 lives in each consuming repo's `.qa/` directory and is CUSTOMIZE territory.

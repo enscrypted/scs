@@ -87,7 +87,7 @@ Curated documentation for AI agents and developers working on this project.
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| *No documents yet* | | |
+| [sessions](./sessions/README.md) | Resuming earlier work: the index of `save-session` handoffs (session files are listed there, not here) | 2026-12-23 |
 
 ## Maintenance
 

@@ -11,7 +11,7 @@ Recurring agent errors, kept so later sessions do not repeat them. This file is 
 ## How to Use
 
 1. **Session start**: read this index; open only the matching category tables. If `Last reviewed` is over 30 days old (or is `never` and the log has 5+ entries) or a category has about 25+ entries, suggest `review-mistakes` once (never auto-run).
-2. **When corrected**: `log-mistake` adds a row to the right category table, or bumps Count and Last seen on a recurrence. Only real errors a future agent would repeat are logged; clarifications are not. It creates a new category only if none fits.
+2. **When corrected**: `log-mistake` adds a row to the right category table, or bumps Count and Last seen on a recurrence. Only real errors a future agent would repeat are logged; clarifications are not. It creates a new category only if none fits (its stack-specific suggestions are in the `log-mistake` skill).
 3. **Pattern threshold**: a mistake with Count 3+ should be promoted to an AGENTS.md rule by `review-mistakes`. Retired and promoted rows move to `mistake-log/retired.md` with a reason; nothing is deleted silently.
 
 | Category | Entries | Last updated |
@@ -23,13 +23,5 @@ Recurring agent errors, kept so later sessions do not repeat them. This file is 
 | [tooling-and-env](./mistake-log/tooling-and-env.md) | 0 | n/a |
 | [communication](./mistake-log/communication.md) | 0 | n/a |
 | [other](./mistake-log/other.md) | 0 | n/a |
-
-## Stack-specific categories
-
-Create these only when an entry fits none of the starter categories (kebab-case name, a new file with the standard table header, a new index row):
-
-- Unity, Android, other native or mobile: `platform-and-build` (Gradle, manifests, signing, IL2CPP stripping, store requirements) and `native-interop` (JNI/`AndroidJavaProxy`, P/Invoke, callback threading)
-- Web front end: `ui-and-accessibility`
-- Services with a database: keep data issues in `data-and-migrations`
 
 Last reviewed: never

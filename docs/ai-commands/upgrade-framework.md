@@ -36,57 +36,102 @@ directory.
 
 ### Step 1: Check Current State
 
+Shell variables (`HARNESS_DIR`, `OLD_SHA`, `TARGET`) do not survive between
+separate tool calls in most agent shells: set them again in each call that
+uses them.
+
 1. Read `AGENTS.md` for repo context (project type, `Main branch` row, test commands, conventions).
-2. **Find the install.** `HARNESS_DIR=.agent-harness`. If only `.ai-framework/` exists, this is an **agent-harness 1.x install**: keep `HARNESS_DIR=.ai-framework` for Steps 1–4; the mechanical upgrade in Step 4 renames it (see "Migrating the 1.x layout" below).
-3. Inspect the consumer's branch, status and staged diff, and the submodule's
+2. **Find the install.** `HARNESS_DIR=.agent-harness`. If only `.ai-framework/` exists, this is an **agent-harness 1.x install**: keep `HARNESS_DIR=.ai-framework` for Steps 1–4; the mechanical upgrade in Step 4 renames it (see `references/migrating-1x.md`).
+3. **Make sure the harness is a checkout of its own** before any
+   `git -C "$HARNESS_DIR"` command. In a fresh clone the submodule is an empty
+   directory, and git run there silently acts on the consumer repository
+   (fetching its remote, detaching its HEAD). Run this, and continue only when
+   it prints `harness checkout: OK`:
+   ```sh
+   HARNESS_DIR=${HARNESS_DIR:-.agent-harness}
+   harness_ok() {
+     [ -d "$HARNESS_DIR" ] &&
+       [ "$(git -C "$HARNESS_DIR" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$HARNESS_DIR" && pwd -P)" ]
+   }
+   harness_ok || git submodule update --init -- "$HARNESS_DIR" ||
+     echo "NOTE: the pinned commit could not be checked out; see references/pinned-commit.md" >&2
+   if harness_ok; then echo "harness checkout: OK"; else echo "STOP: $HARNESS_DIR is not an initialized checkout" >&2; fi
+   ```
+   If the init fails with "did not contain <sha>" or "not our ref" (the
+   `NOTE` line), the pinned commit is gone from the remote: follow **Pinned
+   commit missing upstream** (`references/pinned-commit.md`), then come back. Any other failure (no
+   access, wrong URL; the `STOP` line): stop and report it; never run the
+   steps below against an uninitialized directory.
+4. Inspect the consumer's branch, status and staged diff, and the submodule's
    branch and status, before changing either. Preserve existing edits and
    index entries. If either checkout has unrelated changes, or the submodule
    is on a feature branch, prepare the upgrade in an isolated clone or
    worktree with its own initialized submodule. Do not stash, reset, switch
    the user's feature branch, or reuse a submodule checkout shared with an
-   active worktree.
-4. Never commit the upgrade on the base branch: create a branch such as
+   active worktree. A moved `$HARNESS_DIR` gitlink (` M .agent-harness`) left
+   by that recovery is part of this upgrade, not an unrelated change.
+5. Never commit the upgrade on the base branch: create a branch such as
    `chore/upgrade-agent-harness` from the base (resolve the base: the user →
    AGENTS.md `Main branch` row → `origin/HEAD`).
-5. Record the current revision:
+6. Record the revision you are upgrading from. Take it from the gitlink
+   committed in the consumer, not from the submodule's HEAD (which may
+   already have moved):
    ```sh
-   OLD_SHA=$(git -C "$HARNESS_DIR" rev-parse --short HEAD); echo "$OLD_SHA"
+   OLD_SHA=$(git rev-parse --verify --quiet "HEAD:$HARNESS_DIR"); echo "${OLD_SHA:-none}"
    ```
-6. **Resolve the upgrade target** (your harness remote and branch; never assume `origin/main`):
+7. **Resolve the upgrade target** (your harness remote and branch; never assume `origin/main`):
    ```sh
    NAME=$(git config -f .gitmodules --get-regexp '^submodule\..*\.path$' \
      | awk -v p="$HARNESS_DIR" '$2 == p { sub(/^submodule\./, "", $1); sub(/\.path$/, "", $1); print $1 }')
    git config -f .gitmodules --get "submodule.$NAME.url"   # must be YOUR agent-harness remote
    BRANCH=$(git config -f .gitmodules --get "submodule.$NAME.branch" || true)
-   git -C "$HARNESS_DIR" fetch origin
+   git -C "$HARNESS_DIR" fetch --tags origin
    [ -n "$BRANCH" ] || BRANCH=$(git -C "$HARNESS_DIR" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')
    [ -n "$BRANCH" ] || { git -C "$HARNESS_DIR" remote set-head origin --auto && BRANCH=$(git -C "$HARNESS_DIR" symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||'); }
    TARGET="origin/$BRANCH"
-   git -C "$HARNESS_DIR" log --oneline HEAD.."$TARGET"
+   git -C "$HARNESS_DIR" log --oneline -1 "$TARGET"
    ```
    If the URL is not the agent-harness remote you mean to track (for example
    a 1.x install whose remote has since moved), stop and ask for the right
    URL, then `git submodule set-url -- "$HARNESS_DIR" <url>`,
    `git submodule sync -- "$HARNESS_DIR"`, and fetch again. To pin a release branch, set it once with
-   `git config -f .gitmodules submodule.$NAME.branch <branch>`.
-7. If `HEAD..$TARGET` is empty and this is not a 1.x install, report "already up to date" and stop.
+   `git config -f .gitmodules submodule.$NAME.branch <branch>`. To upgrade to a
+   release tag instead of the branch tip, set `TARGET=v<version>`.
+8. If `$OLD_SHA` equals `$(git -C "$HARNESS_DIR" rev-parse "$TARGET")` and this
+   is not a 1.x install, report "already up to date" and stop.
+
+If the pinned commit is gone from the remote, follow
+`references/pinned-commit.md` (in this skill's directory) before Step 2.
 
 ### Step 2: Review What Changed
 
+Work out the version you are coming from and the notes to read (run the
+target's copy, which reads everything through git, so it works whatever the
+checkout currently holds):
+
 ```sh
-git -C "$HARNESS_DIR" log --format='%h %s' HEAD.."$TARGET"
-git -C "$HARNESS_DIR" diff --name-only HEAD.."$TARGET" -- 'changelog/*.md' CHANGELOG.md
+git -C "$HARNESS_DIR" show "${TARGET}:scripts/lib/upgrade_range.py" > "${TMPDIR:-/tmp}/upgrade_range.py" &&
+  python3 "${TMPDIR:-/tmp}/upgrade_range.py" --repo . --harness-dir "$HARNESS_DIR" --target "$TARGET"
 ```
 
+It prints the old commit (and whether it still exists), the previous version
+and how it was derived (`references/pinned-commit.md` lists the methods),
+then every `CHANGELOG.md` section and `changelog/*.md` note newer than that
+version. If it prints `unknown`, read every note.
+
+When the range is a real commit range, the commit list is supporting
+context: `git -C "$HARNESS_DIR" log --format='%h %s' "$OLD_SHA..$TARGET"`.
+
 Categorize: new skills, updated skills, updated templates, updated scripts,
-breaking changes. Read every changelog note in that exact range before running
+breaking changes. Read every listed section and note before running
 anything. `CHANGELOG.md` and `changelog/*.md` are the migration source of
 truth; commit messages are supporting context.
 
 ### Step 3: Move the Submodule
 
-On the clean upgrade checkout, use the fetched commit directly so the
-submodule's local branch does not need to change:
+On the clean upgrade checkout (the Step 1 check printed `harness checkout:
+OK`), use the fetched commit directly so the submodule's local branch does
+not need to change:
 
 ```sh
 git -C "$HARNESS_DIR" checkout --detach "$TARGET"
@@ -119,22 +164,8 @@ git repository, not in your home directory, and be registered as a submodule.
 Fix what the message names; for a copy that is vendored on purpose (plain
 files, no submodule) re-run with `--vendored`.
 
-#### Migrating the 1.x layout
-
-agent-harness 2.x installs at `.agent-harness/`; the 1.x layout used
-`.ai-framework/`. When run from a 1.x install, `upgrade-repo.sh` itself:
-
-1. renames the submodule with `git mv .ai-framework .agent-harness` (this updates the `.gitmodules` path; the rename is staged for your review) and re-runs itself from the new path. If both directories exist it stops with `MIGRATION REQUIRED` and prints the manual steps: follow them, after reviewing the old directory;
-2. renames the submodule itself to `.agent-harness`: the `.gitmodules` section (staged), the `.git/config` section, and, in the main worktree when the submodule's gitfile points there, `.git/modules/.ai-framework` → `.git/modules/.agent-harness`;
-3. rewrites project harness configs, permission rules and MCP entries that point at `.ai-framework/`, and replaces the old managed `.gitignore` block with the `# BEGIN:AGENT-HARNESS` block;
-4. recognizes unedited agent-harness 1.x copies by fingerprint (`scripts/lib/legacy-1x.json`; 1.x wrote no lockfile) and updates them: skills and agent roles become harness-owned (copies of something 2.x no longer ships are pruned), 1.x git hooks are replaced, a 1.x `CLAUDE.md` becomes the `@AGENTS.md` import, the knowledge-base index and mistake log are replaced with the 2.x seeds, and copied 1.x workflow templates are replaced (`pr-ready-check.yml` is deleted). Anything you edited is kept: skills and roles become `framework-fork` for review in Step 5, edited git hooks are chained;
-5. reports the remaining references it would not change on its own (only when it renamed or rewrote something this run), and every 1.x workflow copy you edited that it kept (CI still runs it); each of these is a `REVIEW` line and makes the exit code 3.
-
-After it finishes, set `HARNESS_DIR=.agent-harness` and:
-
-- `grep -rn '\.ai-framework' AGENTS.md CLAUDE.md .claude .codex .cursor .agents docs .github 2>/dev/null` and update what is left by hand (prose in AGENTS.md, CI workflows), with the user's confirmation for anything outside harness-managed files;
-- check `git config -f .gitmodules --get-regexp '^submodule\.'` shows the path `.agent-harness` and your agent-harness URL;
-- if the report says it kept the submodule's git directory at `modules/.ai-framework` (a linked worktree, or a gitfile pointing elsewhere), leave it alone: git keeps using it and it is not tracked.
+For a 1.x install (`.ai-framework/`), read `references/migrating-1x.md`:
+what the script migrates by itself and the checks to run after it.
 
 ### Step 5: Intelligent Review
 
@@ -166,21 +197,61 @@ choose by timestamp.
 #### 5d: AGENTS.md Template Diff
 Compare AGENTS.md with the current template for its stack
 (`$HARNESS_DIR/templates/AGENTS.<stack>.md`; stacks: unity rails react node
-swift python docs generic). Suggest missing sections, skill-table rows and
-trigger items. The skills table and trigger section are harness-owned sections
-inside the repo-owned file: update those; propose everything else. Keep
-AGENTS.md within the 150-line budget.
+swift python docs generic). For a repo with several stacks, use the primary
+one, the stack `init-repo.sh` detects (first match: unity, rails, react, node,
+swift, python, docs, generic), and mention the others' template-only sections
+as suggestions.
+
+- **A 2.x AGENTS.md:** the skills table and trigger section are harness-owned
+  sections inside the repo-owned file: update those; propose everything else.
+- **A 1.x AGENTS.md** (no 2.x trigger table or Working Agreement, often over
+  the 150-line budget): restructure it onto the 2.x template's section order
+  with the user's confirmation, keeping every piece of repo content: project
+  facts, commands, constraints, things to avoid, quick-reference rows. Apply
+  the template's new sections (triggers, Working Agreement, `Main branch` and
+  `Max parallel tasks` rows, evidence constraint) filled from the repo, and
+  drop only 1.x harness boilerplate the template replaces (old trigger blocks,
+  shim notes, legacy command lists).
+- **Budget:** AGENTS.md stays within 150 lines. Content that does not fit
+  moves verbatim into a KB doc (for example
+  `docs/ai-knowledge/architecture/module-inventory.md`) that is linked from
+  AGENTS.md and indexed in `docs/ai-knowledge/README.md`; never delete repo
+  content to fit.
 
 #### 5e: Mistake log format
-If `docs/ai-knowledge/ai-patterns/mistake-log.md` is still a flat log (no
-category table), do not rewrite it during the upgrade. Offer `review-mistakes`,
-whose first run splits it into per-category tables without losing entries.
+If `docs/ai-knowledge/ai-patterns/mistake-log.md` is still a flat 1.x log
+with entries, the mechanical upgrade kept it as is, did not seed the category
+tables next to it, and reported `ACTION REQUIRED`. Split it in this upgrade so
+the commit never holds a half-migrated log: show the dry run, review the
+category of each entry (override with `--override N=category`), then write:
+
+```sh
+python3 .agent-harness/skills/review-mistakes/scripts/split-mistake-log.py --dry-run
+python3 .agent-harness/skills/review-mistakes/scripts/split-mistake-log.py
+```
+
+It writes nothing if a line would be lost. Stage `mistake-log.md` and the
+new `mistake-log/*.md` tables by name with the upgrade (Step 8). The split
+does not need a clean tree for this: git `HEAD` still holds the flat file.
+If the user would rather keep the flat log, leave it: `log-mistake` still
+appends to it, and `review-mistakes` splits it later.
+
+#### 5f: KB date metadata
+The Doctor's `staleness` detector accepts a 1.x `**Last Updated**` footer
+(INFO) and warns about KB docs with no date at all. Do not mass-edit the
+user's docs during the upgrade; report the list. Add `last_updated:`
+frontmatter (with `owner` and `scope`) only to the docs you touch, taking each
+date from `git log -1 --format=%cs -- <file>`.
 
 ### Step 6: Verify Derived Files and Native Integrations
 
 - `CLAUDE.md` must be `@AGENTS.md` once unique legacy content has been moved
-  into AGENTS.md, a scoped nested pair, or the KB. Never overwrite a divergent
-  `CLAUDE.md` before reviewing it.
+  into AGENTS.md, a scoped nested pair, or the KB. Never overwrite or
+  regenerate a divergent `CLAUDE.md` before reviewing it. The upgrade reports
+  it once as `ACTION REQUIRED`; the validate `FAIL` and Doctor
+  `claude-single-source` `FAIL` it also prints are the same item. Move the
+  unique content (keyword-to-doc tables usually belong in the KB index's
+  "When to Read" cells), then make the file the single line `@AGENTS.md`.
 - Native LSP (Claude Code), when the stack has an official plugin:
   `"$HARNESS_DIR"/scripts/configure-native-lsp.sh --stack STACK` prints it;
   add `--apply` to install at project scope. The plugin needs its language
@@ -213,28 +284,31 @@ Stage exactly what the upgrade changed, then run `pre-commit-check` on the
 staged set, then commit in a separate step. Never `git add -A`, `git add .`,
 `git add --all`, or a bare directory.
 
-`upgrade-repo.sh` ends with the complete list of paths it created (`A`),
+`upgrade-repo.sh` ends with the complete list of paths it created (`A`: new,
+not in `HEAD`, including a new or renamed `.agent-harness` gitlink),
 modified (`M`) or deleted (`D`), between `BEGIN AGENT-HARNESS CHANGES` and
 `END AGENT-HARNESS CHANGES`, and writes the same `<code><TAB><path>` lines to
 `$(git rev-parse --absolute-git-dir)/agent-harness-changes.tsv`. It includes
 everything: mirrors, agents, configs, `.gitignore`, KB seeds, `.plans/README.md`,
 replaced or deleted `.github/workflows/` files, and the submodule gitlink,
-`.gitmodules` and a removed `.ai-framework` gitlink. A code ending in `!`
-(`M!`) means that file already had your own uncommitted edits before the run:
-show `git diff -- <path>` and stage it only after the user confirms.
+`.gitmodules` and a removed `.ai-framework` gitlink. A re-run keeps the
+previous run's rows that are still uncommitted. A code ending in `!` (`M!`,
+`A!`, `D!`) means that file already had your own uncommitted state before the
+run: show `git diff -- <path>` and stage it only after the user confirms.
 
-Stage from that list (POSIX `sh`; works under sh, bash, dash and zsh's `sh`
-emulation; paths with spaces are fine):
+Stage from that list. The snippet is POSIX `sh` and safe to paste into sh,
+bash, dash or zsh (its variable names avoid zsh's special parameters such as
+`path` and `status`); paths with spaces are fine:
 
 ```sh
 list="$(git rev-parse --absolute-git-dir)/agent-harness-changes.tsv"
 tab=$(printf '\t')
 if [ -f "$list" ]; then
-  while IFS="$tab" read -r change path; do
-    case "$change" in
-      A|M) git add -- "$path" && echo "staged: $path" ;;
-      D) git rm -q --cached --ignore-unmatch -- "$path" && echo "staged deletion: $path" ;;
-      *) echo "review first (had uncommitted edits before the upgrade): $path" ;;
+  while IFS="$tab" read -r code file; do
+    case "$code" in
+      A|M) git add -- "$file" && echo "staged: $file" ;;
+      D) git rm -q --cached --ignore-unmatch -- "$file" && echo "staged deletion: $file" ;;
+      *) echo "review first (had uncommitted edits before the upgrade): $file" ;;
     esac
   done < "$list"
 else
@@ -244,18 +318,26 @@ git status --short
 ```
 
 Then add, by name, the files you edited yourself in Steps 4–6 (for example
-`AGENTS.md`, a workflow you fixed by hand). Anything else `git status` shows is
-unrelated to the upgrade and stays unstaged. Run `pre-commit-check`, then:
+`AGENTS.md`, the split mistake log, a workflow you fixed by hand). Anything
+else `git status` shows is unrelated to the upgrade and stays unstaged. Run
+`pre-commit-check`, then commit with the release version in the subject (the
+tag, else the newest `CHANGELOG.md` release, else the short SHA) and the
+commits in the body:
 
 ```sh
-git commit -m "chore: upgrade agent-harness to $(git -C .agent-harness rev-parse --short HEAD)"
+v=$(git -C .agent-harness describe --tags 2>/dev/null | sed 's/^v//')
+[ -n "$v" ] || v=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' .agent-harness/CHANGELOG.md | sed -n '1p')
+[ -n "$v" ] || v=$(git -C .agent-harness rev-parse --short HEAD)
+old=$(git rev-parse --short HEAD:.agent-harness 2>/dev/null || git rev-parse --short HEAD:.ai-framework 2>/dev/null || echo none)
+git commit -m "chore: upgrade agent-harness to $v" -m "agent-harness $old -> $(git -C .agent-harness rev-parse --short HEAD)"
 ```
 
 Push and open the PR only after the user confirms.
 
 ### Step 9: Report
 
-- Harness version: old → new (short SHAs), and the remote/branch tracked
+- Harness version: old → new (versions and short SHAs; how the old version
+  was derived if the old pin was missing upstream), and the remote/branch tracked
 - 1.x layout migration performed (yes/no) and any references left for review
 - New skills (one line each) and updated skills
 - AGENTS.md changes made, and suggestions not applied
@@ -288,17 +370,4 @@ Agent:
    AGENTS.md skills table updated. Ready to push when you confirm."
 ```
 
-### agent-harness 1.x install
-
-```
-User: upgrade the harness
-
-Agent:
-1. Finds .ai-framework/ (1.x layout). Its .gitmodules URL is not the remote to track:
-   asks for the agent-harness URL, runs `git submodule set-url -- .ai-framework <url>`, fetches
-2. Reads CHANGELOG.md for the range, detaches at origin/{branch}
-3. Runs .ai-framework/scripts/upgrade-repo.sh → renames to .agent-harness, rewrites configs and hooks
-4. grep finds one `.ai-framework/` mention in AGENTS.md prose; updates it after confirming
-5. Validates, stages the script's change list (the renamed gitlink, .gitmodules, mirrors,
-   replaced workflows, KB seeds) plus AGENTS.md; commits on chore/upgrade-agent-harness
-```
+A 1.x install with a pin missing upstream: `references/migrating-1x.md` (example at the end).

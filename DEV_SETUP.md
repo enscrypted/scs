@@ -13,7 +13,7 @@ The checked-in `SCS-Unity-Project` is an **empty Unity project shell**: no scene
 | Android Build Support module | bundled with the editor: OpenJDK 17.0.18, NDK r27c, SDK build-tools 36.0.0, platform-tools 37.0.1, platforms 34–37, command-line tools 16.0 | Android builds | About 15 GB installed with the editor (Unity release API). CMake is not bundled; install it with `sdkmanager` only when C/C++ plugins exist |
 | adb | platform-tools 37.0.0 or newer | Device link | Use one adb on `PATH` (see section 7) |
 | XREAL Unity SDK + Control Glasses | SDK 3.1.0 stable or 3.1.9 Preview with Control Glasses 3.1.2 Preview | Glasses | Local only, never committed (section 5) |
-| IDE | Rider 2026.3.2 (free non-commercial license) or VS Code with the Unity extension | C# editing and debugging | Rider 2025.1 has unverified compatibility with current Unity |
+| IDE | Rider 2026.3.2 (free non-commercial license) or VS Code with the Unity extension | C# editing and debugging | Rider 2025.1.2 is unverified with Unity 6.3/6.7; update before evaluating those lines |
 | .NET SDK | 11.0.101 | `csharp-ls` 0.30.0 and CSharpier 1.4.3 (both need .NET 11) | Optional; Unity itself does not need a system .NET SDK. Language servers also need the `.csproj` files an IDE package generates |
 | Unity CLI (`unity`) | 1.x, macOS 14+ | Optional: installs, and driving an open Editor | Install with `UNITY_CLI_SKIP_SETUP=1` so it does not auto-configure agents |
 | Android Studio | Rabbit 3 (2026.2.3) Patch 1, Apple-chip build | Optional: Kotlin/C++ plugin projects, native debugging, profiler | About 8 GB free disk required |
