@@ -7,12 +7,15 @@ The target demo is [Open Sauce, July 17–18, 2027](https://www.opensauce.com/ov
 Details and pass criteria: [RESEARCH.md](RESEARCH.md#hardware-validation-gates).
 
 - [x] Hardware in hand: Galaxy S25 (SM-S931U1) on Android 17 / One UI 9, XREAL One Pro + XREAL Eye.
-- [x] Wireless adb from the development machine: pairing and mDNS discovery work (2026-12-23).
-- [ ] Install the toolchain on the external dev drive ([DEV_SETUP.md](DEV_SETUP.md)) and open the project in Unity 6000.0.85f2; commit the reviewed first-open settings.
-- [ ] Android 17 + XREAL compatibility: update glasses firmware, install the Control Glasses version that matches the SDK, build an empty XREAL scene, and confirm SDK init, 6DoF and stereo display. Run it with Wi-Fi off and with Wi-Fi on (wireless adb connected).
+- [x] Wireless adb from the development machine: **PASS** (2026-12-23): pairing and mDNS discovery work.
+- [x] Install the toolchain on the external dev drive ([DEV_SETUP.md](DEV_SETUP.md)) and open the project in Unity 6000.0.85f2; commit the reviewed first-open settings.
+- [x] Android 17 + XREAL compatibility: **PASS with workarounds** (2026-12-23). Glasses firmware 15.1.03.714, SDK 3.1.9 Preview, Control Glasses 3.1.2 Preview: SDK init, stereo display (3840x1080) and HelloMR ran with Wi-Fi on and wireless adb connected, only with a local Control Glasses patch, the app's network binding and the Gradle flag ([DEV_SETUP.md](DEV_SETUP.md#8a-android-17-and-xreal)). A Wi-Fi-off run was not recorded.
+- [x] 6DoF: **PASS** (2026-12-23): HelloMR content stayed world-locked while walking and looking away (visual check by the owner).
 - [ ] Decide the Unity line at the first XREAL test build: stay on 6000.0.85f2 or move to 6000.3 LTS.
-- [ ] Eye camera access: frames reach the app through the SDK; record observed resolution, frame rate and timestamp behavior.
-- [ ] Two-channel audio probe: test whether the glasses' two channels carry independent directional information while the camera, 6DoF and display run. Stop treating no-peripheral speaker localization as proven until this passes.
+- [x] Eye camera access: **PASS** (2026-12-24): frames reach the app through the SDK at about 30 fps (3076 frames in 103 s, YUV default), each with an HMD timestamp. Still to record: resolution and timestamp jitter.
+- [ ] Two-channel audio probe: **OPEN**. Test whether the glasses' two channels carry independent directional information while the camera, 6DoF and display run. Stop treating no-peripheral speaker localization as proven until this passes.
+  - Result: _not run yet (record date, versions, setup, PASS/FAIL and evidence here)._
+- [ ] SCS's own APK with the Android 17 workarounds (network binding plug-in, Gradle flag, lens dimming set to Clear) builds, starts the XREAL session and logs `SCS.NetBind` binding before XREAL init.
 
 ## 1. Capture and replay foundation
 

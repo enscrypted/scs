@@ -35,7 +35,7 @@ Curated documentation for AI agents and developers working on this project.
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
 | [headless-verification](./development/headless-verification.md) | Batchmode compile, EditMode/PlayMode tests, exit codes and the zero-test trap, Editor lock, offline APK check, YAML merge driver | Dec 2026 |
-| [device-debugging](./development/device-debugging.md) | Wireless adb pairing and mDNS, logcat, scrcpy, Unity Profiler over adb, Control Glasses launch, the Android 17 Wi-Fi test, firmware | Dec 2026 |
+| [device-debugging](./development/device-debugging.md) | Wireless adb pairing and mDNS, logcat, scrcpy, Unity Profiler over adb, Control Glasses launch, Android 17 glasses-link diagnosis (SCS.NetBind, run-as ping), firmware | Dec 2026 |
 | [DEV_SETUP](../../DEV_SETUP.md) | Mac toolchain, external dev drive, Unity/Android/XREAL install, phone and glasses setup (root doc) | Dec 2026 |
 
 ### Features
@@ -49,7 +49,7 @@ Curated documentation for AI agents and developers working on this project.
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [RESEARCH](../../RESEARCH.md) | XREAL SDK and hardware evidence, Android 17 risk, ASR/vision/audio options and licenses, Mac-host limits (root doc) | Dec 2026 |
+| [RESEARCH](../../RESEARCH.md) | XREAL SDK and hardware evidence, Android 17 field results and workarounds, ASR/vision/audio options and licenses, Mac-host limits (root doc) | Dec 2026 |
 
 ### API
 

@@ -1,16 +1,16 @@
 ---
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 owner: maintainer
-scope: Debugging on the Galaxy S25 + XREAL One Pro/Eye from a Mac (wireless adb, mDNS, logcat, scrcpy, Unity Profiler, Control Glasses launch, Android 17 Wi-Fi test)
+scope: Debugging on the Galaxy S25 + XREAL One Pro/Eye from a Mac (wireless adb, mDNS, logcat, scrcpy, Unity Profiler, Control Glasses launch, Android 17 glasses-link diagnosis)
 ---
 
 # Device debugging (phone + glasses)
 
-Context: wireless debugging, adb pair, adb connect, mDNS, logcat, scrcpy, Unity Profiler, adb forward, Control Glasses, ControlGlasses, DeX Mirrored, Auto Blocker, Android 17, eth0, firmware, OTA.
+Context: wireless debugging, adb pair, adb connect, mDNS, dns-sd, logcat, scrcpy, Unity Profiler, adb forward, Control Glasses, ControlGlasses, DeX Mirrored, Auto Blocker, Android 17, eth0, SO_BINDTODEVICE, bindProcessToNetwork, SCS.NetBind, nr_leopard_mcu_id, run-as, firmware, OTA.
 
 ## Overview
 
-The glasses take the phone's only USB-C port (DisplayPort video plus USB data for the SDK, Eye camera and microphones), so the Mac reaches the phone over **wireless adb**. XREAL "strongly recommend[s]" Wi-Fi adb for this reason ([XREAL Getting Started](https://docs.xreal.com/Getting%20Started%20with%20XREAL%20SDK)). Status on this project's phone (Galaxy S25 SM-S931U1, Android 17 / One UI 9): pairing from macOS and mDNS discovery **worked** on 2026-12-23. Nothing involving the glasses has been tested yet.
+The glasses take the phone's only USB-C port (DisplayPort video plus USB data for the SDK, Eye camera and microphones), so the Mac reaches the phone over **wireless adb**. XREAL "strongly recommend[s]" Wi-Fi adb for this reason ([XREAL Getting Started](https://docs.xreal.com/Getting%20Started%20with%20XREAL%20SDK)). Status on this project's phone (Galaxy S25 SM-S931U1, Android 17 / One UI 9): pairing from macOS and mDNS discovery **worked** on 2026-12-23. XREAL's sample scenes ran on the glasses on 2026-12-23/24 with the Android 17 workarounds in [DEV_SETUP section 8a](../../../DEV_SETUP.md#8a-android-17-and-xreal).
 
 Agent rules for everything below: read-only commands (`devices`, `logcat`, `getprop`, `dumpsys`, `mdns`) are fine; installs, permission grants, settings, forwards, pulls, screen capture and anything that restarts adbd need the user's OK (root `AGENTS.md`, constraint 12). Agents never view screen or camera images (constraint 3).
 
@@ -39,6 +39,7 @@ Gotchas:
 | Wireless debugging switches off on leaving the network or rebooting | One tap on the Quick Settings tile |
 | `adb tcpip 5555` or `adb usb` restarts adbd and kills the wireless session | Do not mix XREAL FAQ #7's legacy `tcpip` method with Wireless debugging |
 | Two adb binaries (Homebrew platform-tools and the Unity-bundled SDK) restart each other's server | Keep one adb first on `PATH` and point Unity's External Tools at the same SDK |
+| `adb devices` and `adb mdns services` list nothing although the phone is on the network (seen 2026-12-23 with Homebrew adb) | Browse with macOS's own mDNS: `dns-sd -B _adb-tls-connect._tcp`, resolve the service with `dns-sd -L <service-name> _adb-tls-connect._tcp local.`, then `adb connect <host-or-ip>:<port>` |
 | One UI 9 Wi-Fi drop reports ([Android Authority](https://www.androidauthority.com/one-ui-9-wi-fi-mobile-data-sim-issues-galaxy-users-3731894/)) | 5 GHz home Wi-Fi, phone near the access point |
 
 In Unity: Build Profiles > Run Device > `<Enter IP>` and add `ip:port` ([Unity: debug on Android](https://docs.unity.com/en-us/engine/6000.3/manual/platform-specific/android/developing/testing-and-debugging/debugging-on-an-android-device)).
@@ -64,6 +65,7 @@ With glasses on, the phone screen must stay on and the app in the foreground (Mu
 From the Unity Android profiling page ([6000.0](https://docs.unity.com/en-us/engine/6000.0/manual/platform-specific/android/developing/testing-and-debugging/profile-on-an-android-device)) and the dev-loop research:
 
 - Development Build (+ Autoconnect Profiler). Prefer the adb tunnel target `AndroidProfiler(ADB@127.0.0.1:34999)`; manually: `adb forward tcp:34999 localabstract:Unity-<package name>`. That the tunnel works over wireless adb is expected (adb forwards over any transport) but unverified.
+- Once SCS binds its process to the glasses network (`SCS.NetBind`, Android 17 workaround), the player's own Wi-Fi traffic goes over the glasses link, so Wi-Fi profiling and Wi-Fi debugger discovery are expected to fail while the glasses are connected (not tested). The adb tunnel uses adb's own connection and is not affected.
 - Wi-Fi profiling instead needs the same subnet and outbound ports 54998–55511 on the Mac. With glasses attached the phone has a second network interface (the glasses' USB-Ethernet link, 169.254.2.x), which can confuse Wi-Fi discovery; Unity's advice to put the device in airplane mode except Wi-Fi does not remove that link.
 - C# debugger (Rider or VS Code): Development Build + Script Debugging. Players advertise on multicast 225.0.0.222:54997 ([Rider troubleshooting](https://www.jetbrains.com/help/rider/Troubleshooting-debugging-Unity-players.html)); if discovery fails, read the player's `Multi-casting "[IP] ... [Port] ..."` line from logcat and add the player address manually.
 - Native code: Android Studio "Attach debugger to Android process" (Native Only or Dual) works over adb ([Android Studio debug](https://developer.android.com/studio/debug)).
@@ -73,19 +75,23 @@ From the Unity Android profiling page ([6000.0](https://docs.unity.com/en-us/eng
 
 1. Install **Control Glasses** at the version matching the SDK: 3.1.2 Preview for SDK 3.1.9 Preview, 3.1.0 for 3.1.0. AR apps do not run without it (FAQ #6). Record its version with every test.
 2. Plug the glasses into the phone: Control Glasses opens and switches them to 3D (side-by-side) mode.
-3. Open the app from Control Glasses ([Getting Started](https://docs.xreal.com/Getting%20Started%20with%20XREAL%20SDK)). Whether Unity's Build And Run auto-launch (an `adb shell am start`) enters the glasses session on a phone is **unverified**; plan on Patch (install only) and a tap in Control Glasses. Patch And Run needs a Development Build ([Unity application patching](https://docs.unity.com/en-us/engine/6000.0/manual/platform-specific/android/developing/testing-and-debugging/app-patching)).
+3. Open the app from Control Glasses ([Getting Started](https://docs.xreal.com/Getting%20Started%20with%20XREAL%20SDK)). On the S25 (2026-12-23, sample builds) opening the app directly from the phone also worked once Control Glasses showed the SDK as detected. Whether Unity's Build And Run auto-launch (an `adb shell am start`) enters the glasses session is **unverified**; plan on Patch (install only) and a tap. Patch And Run needs a Development Build ([Unity application patching](https://docs.unity.com/en-us/engine/6000.0/manual/platform-specific/android/developing/testing-and-debugging/app-patching)).
 4. Permissions: CAMERA must be granted before the USB permission request on Android 16 (FAQ #9; assume the same on 17 until tested). Runtime permissions can be pre-granted (`adb install -g`, `adb shell pm grant <pkg> android.permission.CAMERA`; ask first); the USB device prompts cannot, and reinstalling reportedly revokes them.
 
 ## First glasses test: Android 17 Wi-Fi / SDK conflict
 
-XREAL lists Android 17 as unverified (FAQ #10). A community report (Galaxy S26 Ultra, Android 17, One Pro + Eye, SDK 3.1.9 Preview, Control Glasses 3.1.2 Preview) traced "SDK initialization failed" to the SDK's socket to the glasses (169.254.2.1) leaving over Wi-Fi, and saw Samsung's camera provider reject the Eye's UVC camera ([issue #8](https://github.com/MarkPronkin/the-unbound-launcher/issues/8)). Wireless adb needs Wi-Fi on, so run both rows:
+XREAL lists Android 17 as unverified (FAQ #10). A community report (Galaxy S26 Ultra, Android 17) traced "SDK initialization failed" to the SDK's socket to the glasses (169.254.2.1) leaving over Wi-Fi ([issue #8](https://github.com/MarkPronkin/the-unbound-launcher/issues/8)). **Reproduced on this project's S25 on 2026-12-23** and worked around; the fixes, versions and results are in [DEV_SETUP section 8a](../../../DEV_SETUP.md#8a-android-17-and-xreal). The verified runs had Wi-Fi on with wireless adb connected; a Wi-Fi-off run was not recorded, so it stays a useful extra check after any SDK, Control Glasses, firmware or Android update.
 
-| Wi-Fi | Expected checks |
-|---|---|
-| Off (install first, then disable Wi-Fi) | Control Glasses launches; SDK init succeeds; 6DoF works; Eye frames arrive; glasses mic captures. Baseline |
-| On, adb connected | Same checks. Failing here but passing above reproduces the routing bug |
+## Android 17 glasses-link diagnosis
 
-If it reproduces: (a) install over Wi-Fi, run with Wi-Fi off, log to app storage and `adb pull` afterwards (loses live logcat/profiler), or (b) bind the app process to the glasses' network (`ConnectivityManager.bindProcessToNetwork`) before XR init, as in the report; Control Glasses itself may still fail.
+Use these when Control Glasses or the app cannot reach the glasses. All are read-only except `run-as`, which only works for debuggable builds of our own app and changes nothing.
+
+1. **Is the glasses link up?** `adb shell ip -4 addr show eth0` should show 169.254.2.10/24 while the glasses are plugged in (`eth1` on 169.254.1.x also appears and is not the link the SDK uses). `adb shell dumpsys connectivity | grep -i eth0` shows whether Android tracks it as a network.
+2. **Is interface binding blocked?** `adb shell run-as io.github.enscrypted.scs ping -c 1 -W 1 -I eth0 169.254.2.1` (debuggable build only). "Operation not permitted" means Android refuses `SO_BINDTODEVICE` for apps, as on this S25; then anything that must reach the glasses needs the process binding. The same ping from plain `adb shell` runs as the shell user, which may be allowed what the app is not, so it does not test the app's case.
+3. **Did SCS bind before XREAL?** `adb logcat -s SCS.NetBind Unity` and look for `start: sdk=37`, `rescan(start): glasses network ... iface=eth0` and `bindProcessToNetwork(...) [start] -> true`, before the XREAL loader's `Loader init success`. `rescan(...): no glasses network` means the link was not up when the app started (the callback binds later when it appears, which can be too late for XREAL; restart the app).
+4. **Did XREAL reach the glasses?** In `adb logcat`, `Plugin Start failed: retcode=1, id=nr_leopard_mcu_id` followed by `Failed to create XREAL session` means the SDK's traffic still left over the default network (step 3 failed). `retcode=12 ... nr_display_id` means the glasses are not in 3D mode (Control Glasses did not switch them; check its version and patch). `[NRSDK] Failed to bind to device!` alone is expected and harmless.
+5. **Control Glasses state.** Its connectivity error is "errCode 1: Phone does not expose the network interface" (stock build on Android 17). `adb shell dumpsys display | grep -i -A3 xreal` shows whether the glasses run the 3840x1080 side-by-side mode.
+6. **Lens dimming.** `adb logcat -s Unity | grep SCS.XREAL` shows `Lens dimming set to Clear: levels=... before=... after=...`; a warning after 20 attempts means the XREAL session never started or EC control is unavailable.
 
 ## Firmware and what to record
 
