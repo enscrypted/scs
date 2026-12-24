@@ -8,7 +8,7 @@
 **Issue**: none
 **Milestone**: [M1](../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 2 (EditMode) and 4 (device values logged and recorded)
-**Revisit before executing**: ⚠ if `timebase-replay` task-03 (clock-domain probe) already recorded Eye resolution or intrinsics, start from those values. ⚠ If this task's reprojection check shows large error toward the frame edges, add a distortion step before task-02 (owner decision).
+**Revisit before executing**: ⚠ if `timebase-replay` `phase-2/task-03-clock-domain-probe` already recorded Eye resolution or intrinsics, start from those values. ⚠ If this task's reprojection check shows large error toward the frame edges, add a distortion step before task-02 (owner decision).
 
 ## Objective
 
@@ -32,13 +32,13 @@ Anchoring a caption to a face (task-02) means turning "the face is at pixel (u, 
 - `FrameSample` carries `width`, `height` and an optional `intrinsicsId` referencing intrinsics recorded in the session manifest (`timebase-replay/contracts/sensor-samples.md`). Replay must use the recorded geometry, so the provider interface has a device implementation and a fixed implementation fed from the session manifest.
 - Face observations are normalised to the **original** Eye frame, top-left origin, x right, y down (`vision-face-tracking/contracts/face-observations.md`).
 - `SCS.Core` is engine-free (`noEngineReferences: true`): use `System.Numerics` there; Unity types appear only in `SCS.XREAL`/`SCS.Runtime`. The conversion between `System.Numerics` and Unity types lives in one helper in `SCS.Runtime` (or `SCS.XREAL`), not scattered.
-- `SCS.XREAL` is gated by `SCS_XREAL` (`versionDefines`), so clones without the SDK still compile (AGENTS.md constraint 8). It may need a reference to `SCS.Core` added (add only if `timebase-replay` task-05 did not already).
+- `SCS.XREAL` is gated by `SCS_XREAL` (`versionDefines`), so clones without the SDK still compile (AGENTS.md constraint 8). It may need a reference to `SCS.Core` added (add only if `timebase-replay` `phase-3/task-05-xreal-device-sources` did not already). Per ROADMAP section 2, `SCS.XREAL` references `SCS.Core` only, never `SCS.Runtime`; logging and HUD output go through the `SCS.Core` facades (`ScsLog`, `HudLines`).
 
 ## Before You Start
 
 - [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged); `timebase-replay` and `vision-face-tracking` plan PRs are merged to `master`
 - [ ] This task's `status.md` is not already `in-progress` or `complete` (if it is, investigate first)
-- [ ] Read: `timebase-replay/contracts/sensor-samples.md` (or its merged KB doc), `vision-face-tracking/contracts/face-observations.md`, `docs/measurements/` entries from `timebase-replay` task-03, `docs/ai-knowledge/development/device-debugging.md`
+- [ ] Read: `timebase-replay/contracts/sensor-samples.md` (or its merged KB doc), `vision-face-tracking/contracts/face-observations.md`, `docs/measurements/` entries from `timebase-replay` `phase-2/task-03-clock-domain-probe`, `docs/ai-knowledge/development/device-debugging.md`
 - [ ] Hardware: S25 + One Pro + Eye, Control Glasses patched and running, wireless adb up; the owner is available for the physical convention check (step 5)
 - [ ] Execution gates: [ROADMAP section 7](../../ROADMAP.md#7-how-blocks-are-executed-learning-mode)
 
@@ -59,23 +59,25 @@ Anchoring a caption to a face (task-02) means turning "the face is at pixel (u, 
 | `SCS-Unity-Project/Assets/SCS/Core/Geometry/ICameraGeometryProvider.cs` | create | `TryGetGeometry(out CameraGeometry)`: intrinsics + camera-from-head transform + source label |
 | `SCS-Unity-Project/Assets/SCS/Core/Geometry/FixedCameraGeometryProvider.cs` | create | Values given in code or read from a session manifest (replay, tests) |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Camera/XrealCameraGeometryProvider.cs` | create | Device implementation; logs every value once with prefix `[SCS.Camera]` |
-| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify (only if needed) | Add `SCS.Core` reference |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify (only if needed) | Add `SCS.Core` reference (no `SCS.Runtime` reference: ROADMAP section 2) |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Geometry/PinholeCameraTests.cs` | create | Round trip, scaling, convention tests |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Geometry/RigidTransformTests.cs` | create | Compose/inverse, column-major import |
 | `docs/measurements/camera-geometry-{YYYY-MM-DD}.md` | create | Device values with constraint-2 metadata (date from `date`) |
-| `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` | create | Conventions, frames, provider; extended by task-02 |
-| `docs/ai-knowledge/README.md` | modify | Index row (via `check-kb-index`) |
+| `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` | create | Conventions, frames, provider; extended later by task-02 (see Conflict Avoidance Notes) |
+| `docs/ai-knowledge/README.md` | modify | Index row via `check-kb-index` (mechanical bookkeeping, ROADMAP convention 10) |
+| `RESEARCH.md` | modify | Platform-evidence row: Eye resolution/intrinsics availability (only task in this plan that edits RESEARCH.md) |
 
 Folder and asset `.meta` files are created by a Unity import, never by hand (AGENTS.md constraint 6).
 
 ### Do NOT Modify
 
 - `SCS-Unity-Project/Assets/SCS/Core/Anchoring/**` — owned by task-02
-- `SCS-Unity-Project/Assets/SCS/Runtime/Captions/**`, `Assets/SCS/Core/Captions/**` — owned by task-03
+- `SCS-Unity-Project/Assets/SCS/Runtime/Captions/**`, `SCS-Unity-Project/Assets/SCS/Core/Captions/**` — owned by task-03
 - `SCS-Unity-Project/Assets/SCS/Core/Association/**` — owned by task-04
-- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `Assets/Scenes/**` — owned by task-05
+- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/M1PipelineContributor.cs`, `SCS-Unity-Project/Assets/Scenes/**` — owned by task-05 (scene only through the builder)
 - `SCS-Unity-Project/Packages/com.xreal.xr/**` — vendor SDK, never edited or committed
-- Sample types and pose buffer in `Assets/SCS/Core/` from `timebase-replay` — read-only here
+- Sample types and pose buffer in `SCS-Unity-Project/Assets/SCS/Core/` from `timebase-replay` — read-only here
+- `TECHNICAL_DESIGN.md` — single owner in this plan is task-05
 
 ## Implementation Steps
 
@@ -92,7 +94,7 @@ Implement compose/inverse/apply and a factory from the 16-float column-major arr
 `ICameraGeometryProvider` returns intrinsics scaled to the actual frame resolution plus the camera-from-head transform and a label saying where the values came from (`xreal-sdk`, `session-manifest`, `test`). `XrealCameraGeometryProvider` calls the SDK after the XREAL session is running (retry like `LensDimmingReset` does), logs each raw value once (`[SCS.Camera] intrinsics fx=… fy=… cx=… cy=… res=…`, `headFromCamera pos=… rot=…`, `imuTCamera=[…]`, and which resolution API returned what), and returns `false` until values are valid. Editor: compiled-out paths return `false`; tests use the fixed provider.
 
 ### Step 5: Device run and the physical convention check (rung 4, owner)
-Build and deploy with the foundations scripts (ask before install). With the owner wearing the glasses: hold a bright object (or the phone torch) at the right edge, then the bottom edge, of the Eye's view while the debug HUD (from `foundations` task-04) shows the projected pixel of a world point placed at that object, or simply logs the face box from the vision bridge for a face at the left/right/top/bottom. The agent explains what each outcome means (mirrored x → flip missing; inverted y → flip applied twice). No frames are opened by the agent unless the owner grants permission for that case (AGENTS.md constraint 3).
+Build and deploy with the foundations scripts (ask before install). With the owner wearing the glasses: hold a bright object (or the phone torch) at the right edge, then the bottom edge, of the Eye's view while the debug HUD (from `foundations` `phase-2/task-04-logging-and-session-info`, fed through the `HudLines` registry) shows the projected pixel of a world point placed at that object, or simply logs the face box from the vision bridge for a face at the left/right/top/bottom. The agent explains what each outcome means (mirrored x → flip missing; inverted y → flip applied twice). No frames are opened by the agent unless the owner grants permission for that case (AGENTS.md constraint 3).
 
 ### Step 6: Reprojection sanity check and the measurement record
 Using a face at several positions (centre and near each edge), compare where task-02's ray would point with where the owner sees the person (owner reports "on / off by about a face width"). If edges are clearly worse than the centre, record "distortion matters" and stop for an owner decision (⚠). Write `docs/measurements/camera-geometry-{date}.md`: raw values, the resolution pair, conventions found, the edge observation, and constraint-2 metadata (device model, Android build fingerprint, glasses firmware, SDK and Control Glasses versions, Unity editor version, conditions, sample count).
@@ -148,3 +150,7 @@ Create `camera-geometry-and-anchoring.md` (frames diagram, conventions, provider
 - Which resolution the intrinsics refer to — provisional: scale to the delivered frame size; log both resolution APIs.
 - Lens distortion — provisional: not needed for one centred speaker; step 6 decides.
 - `GetDevicePoseFromHead` vs `GetExtrinsicImuTCameraMain`: which one task-02 uses — provisional: camera-from-head, because head pose is what the XR camera and pose source report; the IMU extrinsic is logged for reference.
+
+## Conflict Avoidance Notes
+
+- `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` is created here and extended by task-02, which depends on this task, so the two never run in parallel (ROADMAP convention 10). Task-02 adds its own section; this task's sections stay as merged.

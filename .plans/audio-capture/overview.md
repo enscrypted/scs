@@ -24,11 +24,11 @@ Deliver the audio half of the M1 pipeline up to (not including) speech recogniti
 ## Scope
 
 ### In Scope
-- `ScsAudio.androidlib`: Java `AudioRecord` capture on the glasses USB input, preset/format choice, `AudioTimestamp` (BOOTTIME) mapping, a reader thread with a ring buffer, routing-change handling, full logging (task-01)
-- C# device `IAudioSource` over that module, pulling blocks from C#, with gap/overrun detection and an Editor stub (task-02)
+- `ScsAudio.androidlib`: Java `AudioRecord` capture on the glasses USB input, preset/format choice, `AudioTimestamp` (BOOTTIME) mapping, a reader thread with a ring buffer, routing-change handling, full logging; RECORD_AUDIO registered with the `foundations` permission gate (task-01)
+- C# device `IAudioSource` over that module, pulling blocks from C#, with gap/overrun detection, the contract's `discontinuity` flag, `audio/chunk_gap` pipeline events and an Editor stub (task-02)
 - Downmix + 48 kHz → 16 kHz polyphase FIR decimation with group-delay-corrected timestamps (task-03)
-- Level meter, clipping counter, noise-floor tracker and energy VAD with hysteresis/hangover (task-04)
-- Audio track in the dev-build recorder and replay; clap-protocol A/V sync measurement (task-05)
+- Level meter, clipping counter, noise-floor tracker and energy VAD with hysteresis/hangover, evaluated against the canonical `labels.csv` and emitting `audio/vad_start`/`audio/vad_end` events (task-04)
+- Audio track in the dev-build recorder (an `IRecorderTrack` adapter over the Core writer) and replay; clap-protocol A/V sync measurement (task-05)
 - Decisions D4 (capture path) and the first pass of D7 (VAD) from the [roadmap](../ROADMAP.md#5-decision-points)
 
 ### Out of Scope
@@ -50,7 +50,8 @@ Deliver the audio half of the M1 pipeline up to (not including) speech recogniti
 - Capture opens the glasses USB input with a known format and advancing BOOTTIME timestamps → task-01 device run, `adb logcat -s SCS.Audio Unity` evidence copied (text only) into `status.md` Artifacts; rung 4
 - Device `IAudioSource` delivers continuous chunks at the expected effective rate with no gaps under load → task-02 EditMode tests with a fake backend + device long run with HUD/log stats; rung 4
 - Resampler meets its own design specification (passband ripple, stopband attenuation, aliasing, chunk continuity, timestamp shift equal to group delay) → task-03 EditMode tests measuring the filter, not eyeballing; rung 2
-- Levels and VAD produce correct segments on synthetic signals and labeled replayed sessions → task-04 EditMode + PlayMode replay tests; live HUD check rung 4
+- Levels and VAD produce correct segments on synthetic signals and replayed sessions labelled with the canonical `labels.csv` → task-04 EditMode + PlayMode replay tests; live HUD check rung 4
+- Stage events reach `IEventSink` (`audio/chunk_gap` from task-02, `audio/vad_start`/`audio/vad_end` from task-04) with correct `capture_ns` → EditMode tests with `MemoryEventSink` in tasks 02 and 04; rung 2
 - Audio track records and replays bit-exact; A/V offset measured → task-05 PlayMode replay test + device recording + `tools/sessions/av_sync.py` output into `docs/measurements/`; rung 4, owner clap protocol rung 5
 - Risk areas (audio capture, native interop, timebase, privacy): every task touching them gets both reviewers and a re-review (AGENTS.md); device evidence is required, no waiver
 - Fresh reviewer: pending (planning PR review)
@@ -77,8 +78,9 @@ This plan defines no contract of its own. It consumes:
 
 | Contract | Purpose | Status | Consumed By |
 |----------|---------|--------|-------------|
-| `../timebase-replay/contracts/sensor-samples.md` | `ITimeSource`, `AudioChunk`, `IAudioSource` shapes | defined by `timebase-replay` | task-02, task-03, task-04, task-05 |
-| `../timebase-replay/contracts/session-format.md` | Session manifest and track layout (audio track added here) | defined by `timebase-replay` | task-05 |
+| `../timebase-replay/contracts/sensor-samples.md` | `ITimeSource`, `AudioChunk` (incl. `discontinuity`, `time_quality`), `IAudioSource` shapes | defined by `timebase-replay` | task-02, task-03, task-04, task-05 |
+| `../timebase-replay/contracts/session-format.md` | Session manifest, audio track layout (incl. `discontinuity` column) and the canonical `labels.csv` | defined by `timebase-replay` | task-04 (labels), task-05 (audio track) |
+| `../timebase-replay/contracts/pipeline-events.md` | `IEventSink`, `audio/chunk_gap`, `audio/vad_start`, `audio/vad_end` | defined by `timebase-replay` | task-02, task-04 |
 
 After `timebase-replay` merges, its code and KB doc are the source of truth; if a name differs from this plan, follow the code and record the adaptation.
 
@@ -90,11 +92,15 @@ After `timebase-replay` merges, its code and KB doc are the source of truth; if 
 | `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/` | New: Java capture module (task-01) |
 | `SCS-Unity-Project/Assets/SCS/Android/Audio/` | New: C# bridge and Editor stub (task-02) |
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/` | New: resampler, level meter, VAD (tasks 03–04) |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/` | Recorder from `timebase-replay` task-07 (audio track, task-05) |
-| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/` | Replay sources from `timebase-replay` task-06 (audio verification, task-05) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/` | Recorder from `timebase-replay` `phase-4/task-07-session-recorder` (audio track adapter, task-05) |
+| `SCS-Unity-Project/Assets/SCS/Core/Sessions/AudioTrack.cs` | Audio track format, reader and writer from `timebase-replay` `phase-3/task-04-session-format` (reused by task-05) |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/` | Replay sources from `timebase-replay` `phase-4/task-06-replay-sources` (audio verification, task-05) |
+| `SCS-Unity-Project/Assets/SCS/Core/Permissions/PermissionRequirements.cs`, `SCS-Unity-Project/Assets/SCS/XREAL/Editor/XrealSettingsSetup.cs` | `foundations` permission API; task-01 registers RECORD_AUDIO (`PermissionRequirements.Register`) and adds it to `ManifestPermissions` |
 | `tools/audio/design_fir.py` | New: documented filter design check (task-03) |
 | `tools/sessions/av_sync.py` | New: A/V offset analysis (task-05) |
-| `docs/ai-knowledge/` | New KB doc `features/audio-pipeline.md` (task-02 creates, later tasks extend) |
+| `docs/ai-knowledge/features/audio-pipeline.md` | New KB doc for capture, bridge, recording and A/V sync (task-02 creates, task-05 extends) |
+| `docs/ai-knowledge/features/audio-dsp.md` | New KB doc for resampler, levels and VAD (task-03 creates, task-04 extends) |
+| `tools/eval/requirements.txt` | Python deps (created by `timebase-replay`; tasks 03 and 05 add scipy/numpy/soundfile if absent) |
 | `RESEARCH.md`, `TECHNICAL_DESIGN.md` | Updated with measured capture facts and D4 |
 
 ## Defects
@@ -116,14 +122,15 @@ After `timebase-replay` merges, its code and KB doc are the source of truth; if 
 |------|----------|--------|
 | 2026-12-24 | Default capture path for D4 is an own `AudioRecord` in `ScsAudio.androidlib`; `XREALAudioCapture` is the fallback | `XREALAudioCapture` gives no timestamp, calls back on a native thread and is started via the render thread (scratch probe notes; RESEARCH.md); `AudioRecord.getTimestamp` can report positions on `CLOCK_BOOTTIME` |
 | 2026-12-24 | Resample to 16 kHz mono in `SCS.Core` rather than in Java | Engine-free, unit-testable, and the owner wants to learn the DSP deeply (roadmap interview) |
+| 2026-12-24 | Planning review round 1: shared files follow ROADMAP convention 10 (same file only along a dependency chain); `audio-pipeline.md` (tasks 02→05) and `audio-dsp.md` (tasks 03→04) split the KB; resampler applies the group-delay correction once and anchors output timestamps per input chunk; recorder audio is an `IRecorderTrack` adapter over the Core writer | Review findings (file-ownership overlaps, duplicated writer, timestamp continuity under fitted slopes) |
 
 ## Risks
 
 - Android 17 / One UI 9 audio policy changes behaviour for USB inputs — mitigation: log everything task-01 sees (`getActiveRecordingConfigurations`, attached effects, routing) so a change is visible; re-run task-01's check list after OS updates.
 - JNI cost per chunk in the hot path — mitigation: pull a block per frame into a reused array (task-02), measure; no per-sample JNI.
-- Silero VAD may make the energy VAD redundant — mitigation: task-04 is marked ⚠ revisit after `asr-benchmark` task-06; the energy VAD still teaches the concepts and serves as a cheap gate.
+- Silero VAD may make the energy VAD redundant — mitigation: task-04 is marked ⚠ revisit after `asr-benchmark` `phase-4/task-06-engine-decision`; the energy VAD still teaches the concepts and serves as a cheap gate.
 - A/V sync measurement depends on recognising a visual event — mitigation: owner-labelled frame indices as the default; agents open frames only with the owner's per-case permission.
-- Privacy: live audio of bystanders — mitigation: no audio content in logs, recordings only through the dev-build recorder with consent (timebase-replay task-07 rules).
+- Privacy: live audio of bystanders — mitigation: no audio content in logs, recordings only through the dev-build recorder with consent (`timebase-replay` `phase-4/task-07-session-recorder` rules).
 
 ## Success Criteria
 
@@ -134,6 +141,7 @@ After `timebase-replay` merges, its code and KB doc are the source of truth; if 
 - [ ] Levels and VAD segment synthetic and labelled replay audio correctly within tolerances set in task-04 (task-04)
 - [ ] Recorded sessions contain the audio track and replay it bit-exact (task-05)
 - [ ] A/V offset distribution recorded in `docs/measurements/` with full constraint-2 metadata (task-05)
+- [ ] `audio/chunk_gap`, `audio/vad_start` and `audio/vad_end` events emitted through `IEventSink` and tested (tasks 02, 04)
 - [ ] D4 recorded in RESEARCH.md/TECHNICAL_DESIGN.md; D7 first pass recorded
 - [ ] All tests pass (`tools/unity/run-tests.sh EditMode` and `PlayMode`, XML parsed, total > 0)
 - [ ] Required KB / documentation updates are complete or explicitly marked not needed

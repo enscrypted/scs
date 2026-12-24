@@ -8,7 +8,7 @@
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 4 (engine runs the corpus on the S25; results pulled, summarized, recorded per constraint 2)
-**Revisit before executing**: ⚠ glasses scripted subset availability (task-01 / `audio-capture` task-05); ⚠ current Moonshine release, Android API and model licenses (0.1.6 as of 2026-12-24)
+**Revisit before executing**: ⚠ glasses scripted subset availability (task-01 / `audio-capture` `task-05-audio-recording-and-av-sync`); ⚠ current Moonshine release, Android API and model licenses (0.1.6 as of 2026-12-24)
 
 What may change: as in task-03, the glasses subset may be a follow-up run; the Android API surface may differ from the 0.1.x quickstart.
 
@@ -43,12 +43,12 @@ Moonshine is a different model family (encoder–decoder designed for low-latenc
 - [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged)
 - [ ] This task's `status.md` is not already `in-progress` or `complete` (if it is, investigate first)
 - [ ] Read ROADMAP section 7; licensing of models is a risk area
-- [ ] Re-check Moonshine version, Maven coordinates and model licenses; record in `tools/asr-bench/licenses/moonshine.md` before fetching
-- [ ] Owner-set WER threshold exists (task-01)
+- [ ] Re-check Moonshine version, Maven coordinates and model licenses against the RESEARCH.md rows written by phase-1/task-02-bench-app-skeleton; anything unrecorded → mark this task `blocked` and ask the owner (the owner records it on the plan branch first, or picks a recorded artifact)
+- [ ] The owner-set WER threshold is committed in `tools/asr-bench/README.md` (task-01); never run an engine before it exists
 
 ## Scope
 
-**In**: fetch script for model files (if not bundled in the AAR) with checksums, Maven dependency in the moonshine flavor, adapter, config matrix (Tiny/Small/Medium × 2 thread counts), runs in both modes over all subsets, result file, licenses recorded. Stretch: Vosk adapter in its own flavor, only with the owner's go-ahead.
+**In**: an engine manifest for model files (if not bundled in the AAR) with checksums, read by `tools/asr-bench/fetch-bench-models.sh`, Maven dependency in the moonshine flavor, adapter, config matrix (Tiny/Small/Medium × 2 thread counts), runs in both modes over all subsets, result file, licenses recorded. Stretch: Vosk adapter in its own flavor, only with the owner's go-ahead.
 
 **Out**: non-English models; Unity integration; NPU.
 
@@ -56,25 +56,23 @@ Moonshine is a different model family (encoder–decoder designed for low-latenc
 
 | File | Action | Notes |
 |------|--------|-------|
-| `tools/asr-bench/models/fetch-moonshine.sh` | create | Model files to gitignored dir, SHA-256 verified (skip if models ship inside the artifact; say so) |
-| `tools/asr-bench/models/moonshine.sha256` | create | Pinned checksums |
+| `tools/asr-bench/models/moonshine.manifest.json` | create | Model entries (`name`, `version`, `url`, `sha256`, `license`, `dest`) for `fetch-bench-models.sh`; skip if models ship inside the Maven artifact (say so) |
 | `tools/asr-bench/android/app/moonshine.gradle.kts` | modify | Maven dependency for the `moonshine` flavor |
 | `tools/asr-bench/android/app/src/moonshine/java/.../MoonshineEngine.kt` | create | Adapter |
 | `tools/asr-bench/configs/moonshine-*.json` | create | Matrix entries |
 | `docs/measurements/asr-bench-moonshine-{YYYY-MM-DD}.md` | create | Results |
-| `tools/asr-bench/licenses/moonshine.md` | create | Artifact + per-model license record (name, version, license, training-data note, URL, SHA-256, check date), written **before** fetching; task-06 copies it into the RESEARCH.md stack table |
 
 ### Do NOT Modify
 
-- `tools/asr-bench/android/app/sherpa.gradle.kts`, `app/src/sherpa/**`, `tools/asr-bench/models/fetch-sherpa.sh`, `tools/asr-bench/configs/sherpa-*.json` — owned by phase-2/task-03-sherpa-onnx-zipformer (same phase)
+- `tools/asr-bench/android/app/sherpa.gradle.kts`, `app/src/sherpa/**`, `tools/asr-bench/models/sherpa.manifest.json`, `tools/asr-bench/configs/sherpa-*.json` — owned by phase-2/task-03-sherpa-onnx-zipformer (same phase)
+- `tools/asr-bench/run-bench.sh`, `tools/asr-bench/fetch-bench-models.sh` — owned by phase-1/task-02-bench-app-skeleton
 - `tools/asr-bench/android/app/build.gradle.kts` and shared app sources — owned by task-02. A Vosk flavor would need a `build.gradle.kts` change: do it only after task-03 has merged, or as a separate follow-up, never in parallel with task-03
-- `RESEARCH.md` — consolidated by phase-4/task-06-engine-decision (keeps the two phase-2 tasks from editing the same file). RESEARCH.md already lists the engine (Moonshine, MIT code and English models) in its stack table, so AGENTS.md constraint 4 is met at engine level; model-level records go in `tools/asr-bench/licenses/moonshine.md`
-- `tools/asr-bench/licenses/sherpa.md` — owned by phase-2/task-03-sherpa-onnx-zipformer
+- `RESEARCH.md` — license rows were written by phase-1/task-02-bench-app-skeleton; phase-4/task-06-engine-decision records the decision (keeps the two phase-2 tasks from editing the same file). The optional Vosk baseline (Step 6) also needs a RESEARCH.md row before it is fetched: if task-02 did not record it, the owner records it on the plan branch first
 
 ## Implementation Steps
 
 ### Step 1: Licenses and artifacts
-Read the release notes and model licenses with the owner; record them in `tools/asr-bench/licenses/moonshine.md`; confirm which models are streaming English and MIT. Write the fetch script if needed. Explain why the non-English models are excluded.
+Compare the release notes and model licenses with the RESEARCH.md rows from task-02 with the owner; confirm which models are streaming English and MIT. Write `moonshine.manifest.json` if model files are fetched separately and fetch with `tools/asr-bench/fetch-bench-models.sh moonshine`. Explain why the non-English models are excluded.
 
 ### Step 2: The adapter
 Add the Maven dependency to the moonshine flavor; implement `MoonshineEngine` using the streaming/transcriber API: feed audio, read growing text as partials, map line/segment completion to finals. Show how partial text evolves differently from the transducer (rewrites vs appends) and how the adapter records that faithfully (no smoothing in the benchmark). Alternative rejected: the Python package on the Mac as the benchmark (not the target device).
@@ -100,7 +98,7 @@ Only if the owner wants a baseline and task-03 has merged: Vosk flavor and adapt
 ## Documentation / KB Updates
 
 - [ ] Result file(s) in `docs/measurements/`
-- [ ] `tools/asr-bench/licenses/moonshine.md` (RESEARCH.md consolidated in task-06)
+- [ ] RESEARCH.md not edited here (rows from task-02; decision in task-06); note any license detail found in the artifacts in `status.md` for task-06
 - [ ] KB doc deferred to task-06
 
 ## Owner Review Checklist
@@ -114,7 +112,7 @@ Only if the owner wants a baseline and task-03 has merged: Vosk flavor and adapt
 
 - [ ] moonshine flavor builds; all matrix runs done on the S25
 - [ ] `docs/measurements/asr-bench-moonshine-{date}.md` written
-- [ ] Licenses recorded in `tools/asr-bench/licenses/moonshine.md` before use
+- [ ] Only artifacts recorded in RESEARCH.md were fetched and used
 - [ ] Documentation / KB updates done or explicitly not needed
 - [ ] Changes committed on `task/asr-benchmark/phase-2/task-04-moonshine-streaming`
 - [ ] `status.md` updated

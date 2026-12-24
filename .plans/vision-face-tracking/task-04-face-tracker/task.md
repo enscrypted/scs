@@ -33,6 +33,7 @@ Captions follow a *person*, not a detection. A caption that jumps when a detecti
 
 - Input: `FaceFrameResult` per the frozen `face-observations` contract (task-02), from the device driver or the replay source (task-03).
 - Output (consumed by task-05 and `captions-anchoring`): `FaceTrack` snapshots — track id, state (tentative/confirmed/coasting/lost), smoothed normalised bbox and centre, velocity, last-observed capture time, latest observation reference (landmarks/blendshapes), confidence. Define the type here; document it in the vision KB doc (it is internal to SCS, not a cross-plan contract file, but `captions-anchoring` reads it — keep it stable and note changes in the KB doc).
+- Pipeline events: the tracker emits `vision/track` events through `IEventSink` (`SCS.Core`, from `timebase-replay` `phase-4/task-08-pipeline-event-log`; data keys `state`, `cx`, `cy`, `size` per `.plans/timebase-replay/contracts/pipeline-events.md`), one per track per tracker update and one on every state transition. Because both live in `SCS.Core`, the tracker takes the sink as a constructor argument (a null sink by default).
 - Code lives in `SCS.Core` (engine-free, `System.Numerics`), so it is fully testable in EditMode. No allocations per update in steady state (constraint 10 applies to the caller's `Update`).
 - No identity: tracks are anonymous and live only in memory for the session; no face embeddings (privacy, model-card scope). Re-entry after long absence gets a new ID in M1 (M2 `multi-speaker-tracking` revisits).
 - Execution gates: [ROADMAP section 7](../../ROADMAP.md#7-how-blocks-are-executed-learning-mode). Risk area: speaker attribution (indirectly) — both reviews.
@@ -53,15 +54,15 @@ Captions follow a *person*, not a detection. A caption that jumps when a detecti
 
 | File | Action | Notes |
 |------|--------|-------|
-| `Assets/SCS/Core/Vision/FaceTrack.cs` | create | Track snapshot type and state enum |
-| `Assets/SCS/Core/Vision/FaceTracker.cs` | create | Update(FaceFrameResult) → tracks; Predict(timeNs) |
-| `Assets/SCS/Core/Vision/TrackAssignment.cs` | create | Cost matrix, greedy and (if needed) Hungarian solver |
-| `Assets/SCS/Core/Vision/ConstantVelocityFilter.cs` | create | Alpha-beta or small Kalman filter with variable dt |
-| `Assets/SCS/Core/Vision/FaceTrackerSettings.cs` | create | Thresholds and timeouts in nanoseconds of capture time |
-| `Assets/SCS/Tests/EditMode/Vision/SyntheticFaceTrajectories.cs` | create | Test helper generating observation streams |
-| `Assets/SCS/Tests/EditMode/Vision/FaceTrackerTests.cs` | create | Crossing, occlusion, jitter, birth/death, uneven frame intervals |
-| `Assets/SCS/Tests/PlayMode/Vision/FaceTrackerReplayTests.cs` | create | Replays an annotated session; counts ID switches and lost tracks |
-| `Assets/SCS/Runtime/Vision/FaceDebugOverlay.cs` | modify | Show track IDs and state (file created in task-02) |
+| `SCS-Unity-Project/Assets/SCS/Core/Vision/FaceTrack.cs` | create | Track snapshot type and state enum |
+| `SCS-Unity-Project/Assets/SCS/Core/Vision/FaceTracker.cs` | create | Update(FaceFrameResult) → tracks; Predict(timeNs) |
+| `SCS-Unity-Project/Assets/SCS/Core/Vision/TrackAssignment.cs` | create | Cost matrix, greedy and (if needed) Hungarian solver |
+| `SCS-Unity-Project/Assets/SCS/Core/Vision/ConstantVelocityFilter.cs` | create | Alpha-beta or small Kalman filter with variable dt |
+| `SCS-Unity-Project/Assets/SCS/Core/Vision/FaceTrackerSettings.cs` | create | Thresholds and timeouts in nanoseconds of capture time |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/SyntheticFaceTrajectories.cs` | create | Test helper generating observation streams |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/FaceTrackerTests.cs` | create | Crossing, occlusion, jitter, birth/death, uneven frame intervals; `vision/track` events checked with `MemoryEventSink` |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Vision/FaceTrackerReplayTests.cs` | create | Replays an annotated session; counts ID switches and lost tracks |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/FaceDebugOverlay.cs` | modify | Show track IDs and state (file created in task-02; shared along the chain, see Conflict Avoidance Notes) |
 
 ### Do NOT Modify
 
@@ -83,10 +84,10 @@ Implement `ConstantVelocityFilter` with variable dt; tests: stationary input con
 Implement the cost matrix with a gate (maximum cost) and greedy assignment; run the crossing tests. If greedy fails them, implement Hungarian (small matrices only) and show the difference on the failing case.
 
 ### Step 5: Lifecycle and confidence
-Implement tentative → confirmed (N hits within a capture-time window), coasting (predicted, confidence decaying with time since last observation), lost/deleted after a timeout; expose confidence as a documented function of hits, age and detector presence. All thresholds in `FaceTrackerSettings` with defaults derived from task-02's measured result interval (write down the derivation, not invented numbers).
+Implement tentative → confirmed (N hits within a capture-time window), coasting (predicted, confidence decaying with time since last observation), lost/deleted after a timeout; emit `vision/track` events through the injected `IEventSink` on each update and each state transition (`capture_ns` = the frame's capture time), with a test using `MemoryEventSink`; expose confidence as a documented function of hits, age and detector presence. All thresholds in `FaceTrackerSettings` with defaults derived from task-02's measured result interval (write down the derivation, not invented numbers).
 
 ### Step 6: Replay test and HUD
-PlayMode replay on an annotated session (synthetic or, with permission, recorded): count ID switches and lost tracks; record the counts in `status.md` as observations (with session id and model id). Add track IDs to the dev HUD; on device (optional, rung 4) the owner watches IDs stay stable while a consenting person moves.
+PlayMode replay on an annotated session (synthetic or, with permission, recorded): count ID switches and lost tracks; record the counts in `status.md` as observations (with session id and model id). Add track IDs to the face overlay and a track-count line through `HudLines`; on device (optional, rung 4) the owner watches IDs stay stable while a consenting person moves.
 
 ## Testing
 
@@ -105,6 +106,7 @@ PlayMode replay on an annotated session (synthetic or, with permission, recorded
 
 Check:
 - [ ] All time thresholds are in capture-time nanoseconds, none in frames
+- [ ] `vision/track` events carry the frame's capture time and every state transition appears once
 - [ ] Tests include two faces crossing and a dropout
 - [ ] Default parameters trace back to measured result intervals
 - [ ] No identity data stored
@@ -128,3 +130,7 @@ Questions you should be able to answer:
 - Low or bursty result rate (task-02) makes prediction dominate — provisional: longer coasting with faster confidence decay; association v1 abstains on low-confidence tracks.
 - Box jitter from the landmarker differs between Mac and device — replay tests assert counts and stability, not coordinates.
 - Decision needed: greedy vs Hungarian (step 4, from test evidence).
+
+## Conflict Avoidance Notes
+
+- Shared along this plan's dependency chain (01 → 02 → 03 → 04 → 05; ROADMAP section 3, convention 10): `FaceDebugOverlay.cs` (created by task-02, extended here, then by task-05) and `docs/ai-knowledge/architecture/vision-pipeline.md`. No two of these tasks run in parallel.

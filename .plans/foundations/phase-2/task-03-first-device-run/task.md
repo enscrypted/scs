@@ -67,6 +67,8 @@ The workarounds are proven only in throwaway sample apps (DEV_SETUP 8a, "An SCS 
 
 ## File Ownership
 
+Paths in this table are repo-relative. Short paths starting with `Assets/`, `Packages/` or `ProjectSettings/` (in Do NOT Modify and the steps) are relative to `SCS-Unity-Project/`.
+
 | File | Action | Notes |
 |------|--------|-------|
 | `tools/device/check-session.sh` | create | Reads a log file or live `logcat -d`; PASS/FAIL on: bind line before `Loader init success`, no `nr_leopard_mcu_id`/`nr_display_id` failures, lens line present; prints line numbers as evidence |

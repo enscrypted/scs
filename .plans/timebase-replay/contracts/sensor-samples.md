@@ -6,7 +6,7 @@
 **Last Updated**: 2026-12-24
 **Source of Truth**: this file until `timebase-replay` merges; then `SCS-Unity-Project/Assets/SCS/Core/Sensors/` and `docs/ai-knowledge/architecture/timebase.md`
 **Plan**: Timebase and sensor interfaces with record and replay (timebase-replay)
-**Consumed By**: phase-1/task-02-sample-types-and-buffers (defines), phase-3/task-05-xreal-device-sources (produces frames, pose), phase-4/task-06-replay-sources (produces all three), phase-4/task-07-session-recorder (reads all three); later plans: `audio-capture` task-02 (produces audio), `vision-face-tracking` (reads frames), `captions-anchoring` (reads pose and frames)
+**Consumed By**: phase-1/task-02-sample-types-and-buffers (defines), phase-3/task-05-xreal-device-sources (produces frames, pose), phase-4/task-06-replay-sources (produces all three), phase-4/task-07-session-recorder (reads all three); later plans: `audio-capture` `task-02-audio-source-bridge` (produces audio), `vision-face-tracking` `task-01-frame-preprocessing` (reads frames), `captions-anchoring` `task-02-face-to-world-anchoring` (reads pose; frame times)
 **Reviewed by**: —
 
 ---
@@ -19,7 +19,7 @@ Defines what a sensor source promises to its consumers: the sample types for cam
 
 ## Type Definitions
 
-TypeScript notation is canonical for the shape; the C# implementation lives in the engine-free `SCS.Core` assembly (C# 9, `System.Numerics` for vectors, structs or sealed classes chosen in task-02 to avoid per-sample allocation).
+TypeScript notation is canonical for the shape; the C# implementation lives in the engine-free `SCS.Core` assembly (C# 9, `System.Numerics` for vectors — or own `Vec3`/`Quat` structs if task-02's compile check fails — structs or sealed classes chosen in task-02 to avoid per-sample allocation). These are in-memory types, so field names follow C#/TypeScript casing; the on-disk forms (`session-format.md`) follow ROADMAP convention 4 (`snake_case`, nanoseconds as JSON integers).
 
 ```typescript
 /** Nanoseconds on CLOCK_BOOTTIME (same clock as SystemClock.elapsedRealtimeNanos()). C#: long. */
@@ -52,7 +52,7 @@ interface FramePlane {
 
 /**
  * A block of consecutive PCM frames.
- * Producer: audio device source (audio-capture task-02), ReplayAudioSource
+ * Producer: audio device source (audio-capture task-02-audio-source-bridge), ReplayAudioSource
  * Consumer: resampler/VAD/ASR, recorder
  */
 interface AudioChunk {
@@ -63,6 +63,8 @@ interface AudioChunk {
   channels: number;            // as delivered; channel layout logged by the producer
   frameCount: number;          // PCM frames (samples per channel)
   samples: Float32Array;       // interleaved, normalized [-1, 1]; C#: float[] from a pool
+  discontinuity: boolean;      // true on the first chunk after a gap, overrun, route change or restart:
+                               // consumers (resampler, VAD, ASR) reset their streaming state here
 }
 
 /**
@@ -104,7 +106,8 @@ type IPoseSource  = ISampleSource<PoseSample>;
 4. **No allocation in steady state.** Buffers come from pools sized at `start()`. `drain` and `release` never allocate. Consumers must `release` every frame and audio chunk exactly once; using a sample after release is a bug (tests check pool return).
 5. **Threading.** Producers may fill internal queues on any thread; `drain` is safe to call from one consumer thread at a time. No Unity API calls inside Core types.
 6. **Replay equivalence.** Replay sources produce byte-identical payloads and identical timestamps to what was recorded; only the delivery pacing (replay clock) differs.
-7. **Format honesty.** `sampleRateHz`, `channels`, `format`, `width`, `height` and strides report what was actually delivered, never the requested configuration.
+7. **Discontinuities are explicit.** An audio producer sets `discontinuity: true` on the first chunk after any gap it detects (overrun, dropped chunk, route change, capture restart), and on the very first chunk of a stream. Consumers must not interpolate across it. Replay reproduces the flag from the session's audio index.
+8. **Format honesty.** `sampleRateHz`, `channels`, `format`, `width`, `height` and strides report what was actually delivered, never the requested configuration.
 
 ---
 
@@ -135,12 +138,12 @@ Width, height and strides are deliberately zero here: the Eye resolution is not 
 
 | Task or component | Role | Key Files |
 |------|------|-----------|
-| timebase-replay task-02 | Defines types | `Assets/SCS/Core/Sensors/*.cs`, `Assets/SCS/Core/Buffers/*.cs` |
-| timebase-replay task-05 | Producer (frames, pose) | `Assets/SCS/XREAL/Runtime/Sensors/*.cs` |
-| timebase-replay task-06 | Producer (all) | `Assets/SCS/Sensors/Replay/*.cs` |
-| audio-capture task-02 | Producer (audio) | `Assets/SCS/Android/Audio/*.cs` |
-| timebase-replay task-07 | Consumer | `Assets/SCS/Runtime/Recording/*.cs` |
-| vision-face-tracking, captions-anchoring | Consumers | per those plans |
+| timebase-replay phase-1/task-02-sample-types-and-buffers | Defines types | `Assets/SCS/Core/Sensors/*.cs`, `Assets/SCS/Core/Buffers/*.cs` |
+| timebase-replay phase-3/task-05-xreal-device-sources | Producer (frames, pose) | `Assets/SCS/XREAL/Runtime/Sensors/*.cs` |
+| timebase-replay phase-4/task-06-replay-sources | Producer (all) | `Assets/SCS/Sensors/Replay/*.cs` |
+| audio-capture task-02-audio-source-bridge | Producer (audio) | `Assets/SCS/Android/Audio/*.cs` |
+| timebase-replay phase-4/task-07-session-recorder | Consumer | `Assets/SCS/Runtime/Recording/*.cs` |
+| vision-face-tracking task-01-frame-preprocessing, captions-anchoring task-02-face-to-world-anchoring | Consumers | per those plans |
 
 ---
 
@@ -157,12 +160,13 @@ Width, height and strides are deliberately zero here: the Eye resolution is not 
 | Date | Change | Reason | Affected Consumers | Approved By |
 |------|--------|--------|--------------------|-------------|
 | 2026-12-24 | Initial draft | -- | -- | -- |
+| 2026-12-24 | Planning review: Open Question 3 resolved (no pose on `FrameSample`; add later through this change protocol if needed); Open Question 4 resolved (`discontinuity` flag on `AudioChunk`, mirrored in the session-format audio index) | Freeze at the end of task-02 needs no open questions (lifecycle section 4) | audio-capture task-02, timebase-replay task-04/06 | planning review |
 
 ---
 
 ## Open Questions
 
 1. Structs or pooled sealed classes for `FrameSample`/`AudioChunk` in C# (copy cost vs allocation)? Decide in task-02.
-2. Is `RGB24` needed, or do frames stay I420/Y8 until vision preprocessing? Decide in task-02 with `vision-face-tracking` task-01 in mind (provisional: keep `RGB24` in the enum, unused until needed).
-3. Should `FrameSample` carry an optional head pose at capture time (from `GetHeadPoseAtTime`)? Decide after task-03 (provisional: no; consumers interpolate the pose buffer at `captureTimeNs`).
-4. Does `IAudioSource` need a "discontinuity" flag for route changes? Decide with `audio-capture` task-02 (provisional: yes, a flag on the chunk).
+2. Is `RGB24` needed, or do frames stay I420/Y8 until vision preprocessing? Decide in task-02 with `vision-face-tracking` `task-01-frame-preprocessing` in mind (provisional: keep `RGB24` in the enum, unused until needed).
+
+Questions 3 (pose on `FrameSample`) and 4 (audio discontinuity flag) were resolved in the planning review; see the Change Log.

@@ -34,9 +34,9 @@ Captions are placed by projecting a face seen in a frame through the head pose *
 ## Context
 
 - XREAL 3.1.9 Preview facts (local package, never copied here): `XREALRGBCameraTexture.GetTimeStamp()` returns the latest frame's timestamp in "native units" (domain unknown); `OnRGBCameraUpdate` fires per frame; `GetResolution()`; `XREALPlugin.GetCameraIntrinsic(XREAL_COMPONENT_RGB_CAMERA, ref focal, ref principal)`; `XREALPlugin.GetDevicePoseFromHead(XREAL_COMPONENT_RGB_CAMERA, ref Pose)`; `XREALPlugin.GetExtrinsicImuTCameraMain(float[16])` (column-major); `XREALPlugin.GetHeadPoseAtTime(ulong timestamp, float[] pose)`; `XREALPlugin.GetDeviceResolution(component, ref Vector2Int)`. Field test: about 30 fps YUV by default, each frame with an HMD timestamp, resolution not recorded (RESEARCH.md gate 3).
-- `ScsClock` / `BootTimeSource` from task-01. Add a sibling P/Invoke reading of `CLOCK_MONOTONIC` and `CLOCK_REALTIME` for the probe only, so the analysis can tell which clock the vendor uses.
+- `ScsTime.Source` / `BootTimeSource` (both in `SCS.Core`) from task-01. Add a sibling P/Invoke reading of `CLOCK_MONOTONIC` and `CLOCK_REALTIME` for the probe only, so the analysis can tell which clock the vendor uses. It lives beside the probe in `SCS.XREAL`, which references `SCS.Core` only (ROADMAP section 2); the probe must not reference `SCS.Android` or `SCS.Runtime`.
 - `foundations` build path: `Assets/SCS/Editor/Build/ScsBuild.cs`, `tools/unity/build.sh`, `tools/device/deploy.sh`, `tools/device/logcat.sh`, `tools/device/device-info.sh`. This block adds a probe build variant to `ScsBuild.cs` (a file from an earlier plan; allowed because `foundations` has merged — record it in Adaptations if the build API differs from what is described here).
-- Evaluation venv: `tools/eval/.venv` (DEV_SETUP section 10); numpy 2.5.5 is current (checked 2026-12-24) — re-check before installing.
+- Evaluation venv: `tools/eval/.venv` (DEV_SETUP section 10, gitignored). This is the first block in the roadmap that needs Python packages, so it **creates** `tools/eval/requirements.txt` (ROADMAP convention 5) with the versions looked up at execution time (numpy 2.5.5 was current on 2026-12-24); later blocks add lines to it. It also **creates the project's single Python package**, `tools/eval/scs_eval/` (`__init__.py` plus the analysis module `scs_eval/clock_probe.py`, with pytest tests under `tools/eval/tests/`). Every later Python tool lives in this package or imports it; command-line entry points under `tools/<area>/*.py` are thin wrappers that add `tools/eval` to `sys.path` and call into the package (layout set during the planning review, 2026-12-24).
 - The probe records only timestamps, poses and calibration values: no images, no audio. Agents may read all of its output.
 
 ## Before You Start
@@ -51,28 +51,33 @@ Captions are placed by projecting a face seen in a frame through the head pose *
 
 ### In
 - `ClockDomainProbe` (dev-only, behind a `SCS_CLOCK_PROBE` scripting define set by a probe build variant) writing CSV/JSON under `Application.persistentDataPath/probes/clock-<stamp>/`
-- `tools/sessions/analyze_clock_probe.py` with a `--selftest` on synthetic data
+- `tools/eval/scs_eval/` package skeleton and `scs_eval/clock_probe.py` (the analysis), with `tools/sessions/analyze_clock_probe.py` as a thin wrapper and a `--selftest` on synthetic data
 - `ClockMapper` in Core (identity-with-unit, fixed scale+offset, or online offset+drift with lower-envelope fitting) and its tests
 - Measurement doc, RESEARCH.md evidence rows, TODO.md gate 3 note, KB timebase doc section
 
 ### Out
 - Production frame source (task-05)
-- Audio clock (`audio-capture` task-02 uses `AudioTimestamp` BOOTTIME directly)
+- Audio clock (`audio-capture` `task-02-audio-source-bridge` uses `AudioTimestamp` BOOTTIME directly)
 
 ## File Ownership
 
 | File | Action | Notes |
 |------|--------|-------|
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Diagnostics/ClockDomainProbe.cs` | create | `#if SCS_XREAL && SCS_CLOCK_PROBE` |
-| `SCS-Unity-Project/Assets/SCS/Android/Time/ProbeClocks.cs` | create | MONOTONIC/REALTIME readings for the probe only |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Diagnostics/ProbeClocks.cs` | create | MONOTONIC/REALTIME P/Invoke readings for the probe only (`#if SCS_CLOCK_PROBE`) |
 | `SCS-Unity-Project/Assets/SCS/Editor/Build/ScsBuild.cs` | modify | add the probe build variant (define + same scene) |
 | `SCS-Unity-Project/Assets/SCS/Core/Time/ClockMapper.cs` | create | |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Time/ClockMapperTests.cs` | create | |
-| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify | reference `SCS.Core`/`SCS.Android` if not yet referenced |
-| `tools/sessions/analyze_clock_probe.py` | create | |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify | add a `SCS.Core` reference (never `SCS.Android` or `SCS.Runtime`: ROADMAP section 2) |
+| `tools/eval/scs_eval/__init__.py` | create | the single Python package (planning review decision); later plans add modules |
+| `tools/eval/scs_eval/clock_probe.py` | create | the analysis logic |
+| `tools/eval/tests/test_clock_probe.py` | create | pytest version of the selftest |
+| `tools/sessions/analyze_clock_probe.py` | create | thin CLI wrapper over `scs_eval.clock_probe` |
+| `tools/eval/requirements.txt` | create | first Python dependency list (ROADMAP convention 5); numpy at the version current at execution time |
 | `docs/measurements/clock-domains-{YYYY-MM-DD}.md` | create | date from `date` |
 | `docs/ai-knowledge/architecture/timebase.md` | modify | "Mapping other clocks" section |
 | `RESEARCH.md`, `TODO.md` | modify | gate 3 evidence (resolution, jitter, timestamp domain) |
+| `docs/ai-knowledge/development/device-debugging.md` | modify | `adb pull` observation on Android 17 |
 
 ### Do NOT Modify
 
@@ -89,13 +94,13 @@ List them before writing code: (a) unit and clock of `GetTimeStamp()` (ns? µs? 
 Add a probe variant to `ScsBuild` that sets the `SCS_CLOCK_PROBE` define for that build only (development build). Show how the variant is invoked through `tools/unity/build.sh` and that the normal build is unchanged (compile both).
 
 ### Step 3: `ClockDomainProbe`
-A component (spawned by a `RuntimeInitializeOnLoadMethod` under the define, like `LensDimmingReset`) that waits for the XREAL session, records static calibration values once into `static.json`, starts Eye capture, and on each `OnRGBCameraUpdate` appends a `frames.csv` row: BOOTTIME at the event, MONOTONIC and REALTIME at the event, `GetTimeStamp()`, Unity frame count, `GetResolution()`. Each `Update` appends a `pose.csv` row: BOOTTIME, the XR head pose Unity reports, and the result of `GetHeadPoseAtTime` for the latest frame timestamp and for that timestamp minus a few fixed offsets (named constants). Writes go through a small buffered writer flushed off the main thread or at a low rate; no allocation per row in `Update` (reuse a `StringBuilder`/char buffer). Stops after the owner-set duration and logs the output path. Explain why the probe stores raw values only (analysis happens on the Mac).
+A component (spawned by a `RuntimeInitializeOnLoadMethod` under the define, like `LensDimmingReset`) that waits for the XREAL session, records static calibration values once into `static.json`, starts Eye capture, and on each `OnRGBCameraUpdate` appends a `frames.csv` row: BOOTTIME at the event, MONOTONIC and REALTIME at the event, `GetTimeStamp()`, Unity frame count, `GetResolution()`. Each `Update` appends a `pose.csv` row: BOOTTIME (`ScsTime.Source.NowNs`), the XR head pose Unity reports, and the result of `GetHeadPoseAtTime` for the latest frame timestamp and for that timestamp minus a few fixed offsets (named constants). Writes go through a small buffered writer flushed off the main thread or at a low rate; no allocation per row in `Update` (reuse a `StringBuilder`/char buffer). Stops after the owner-set duration and logs the output path. Explain why the probe stores raw values only (analysis happens on the Mac).
 
 ### Step 4: Run on device (owner)
-Build the probe variant, deploy (owner OK before install), launch via Control Glasses, follow the protocol (still head, slow turns, normal room light), pull the output with `adb pull` (owner OK). Record versions (`tools/device/device-info.sh`) and conditions.
+Build the probe variant, deploy (owner OK before install), launch via Control Glasses, follow the protocol (still head, slow turns, normal room light), pull the output with `adb pull` from the app's external files directory (owner OK). This is the project's first `adb pull` of app-specific storage on Android 17: record in `status.md` and in `device-debugging.md` whether it worked as-is (access to `Android/data/<package>/` does not depend on the build being debuggable, but its behaviour on Android 17 is unverified). Record versions (`tools/device/device-info.sh`) and conditions.
 
 ### Step 5: `analyze_clock_probe.py`
-Write the analysis: identify unit and clock by fitting source timestamps against each Android clock (slope near 1 with ns, near 1e-3 if µs, etc.); fit the mapping by lower envelope (e.g. fit a line, keep points at or below it, refit; or a windowed-minimum hull) and report offset, drift in ppm, residual p50/p95/max, arrival latency floor and distribution, frame interval median/p90/p99/max and drop count (intervals beyond a stated multiple of the median), `GetHeadPoseAtTime` success rate per offset. `--selftest` generates synthetic data with known offset, drift, jitter, drops and unit, and checks the estimates. Show the selftest passing before running on real data.
+Write the analysis in `scs_eval/clock_probe.py` (the wrapper only parses arguments): identify unit and clock by fitting source timestamps against each Android clock (slope near 1 with ns, near 1e-3 if µs, etc.); fit the mapping by lower envelope (e.g. fit a line, keep points at or below it, refit; or a windowed-minimum hull) and report offset, drift in ppm, residual p50/p95/max, arrival latency floor and distribution, frame interval median/p90/p99/max and drop count (intervals beyond a stated multiple of the median), `GetHeadPoseAtTime` success rate per offset. `--selftest` generates synthetic data with known offset, drift, jitter, drops and unit, and checks the estimates. Show the selftest passing before running on real data.
 
 ### Step 6: Record the results
 Write `docs/measurements/clock-domains-{date}.md` with constraint-2 metadata (device, Android build fingerprint, glasses firmware, SDK, Control Glasses, Unity, conditions, run count, sample counts, medians and tails). Add RESEARCH.md evidence rows (timestamp domain, resolution, jitter, intrinsics availability, extrinsic availability) and update TODO.md gate 3 ("still to record" items). If results differ between runs, report each run; never average them into one number without saying so.
@@ -117,6 +122,7 @@ Implement the mapping the data supports: identity with unit conversion if the ve
 - [ ] `docs/measurements/clock-domains-{date}.md` (new)
 - [ ] `docs/ai-knowledge/architecture/timebase.md` — mapping section; `check-kb-index` if the index entry changes
 - [ ] RESEARCH.md gate 3 evidence rows; TODO.md gate 3 line
+- [ ] `docs/ai-knowledge/development/device-debugging.md`: one line on whether `adb pull` of the app's external files directory works on Android 17 (observed in Step 4)
 
 ## Owner Review Checklist
 
@@ -138,13 +144,13 @@ Implement the mapping the data supports: identity with unit conversion if the ve
 - [ ] Changes committed on `task/timebase-replay/phase-2/task-03-clock-domain-probe` (owner approved)
 - [ ] `status.md` updated
 
-### Kill Criteria
+## Kill Criteria
 - If the residuals of the best fit do not stay bounded over a run (spread grows with time) or unexplained jumps recur in at least two runs, stop and bring it to the owner: the plan's first kill criterion applies (arrival-time fallback, revisit task-05 and `captions-anchoring`).
-- If `GetHeadPoseAtTime` never returns plausible past poses, record it; anchoring will interpolate SCS's own pose buffer instead (not a kill, an adaptation for task-05 and `captions-anchoring` task-02).
+- If `GetHeadPoseAtTime` never returns plausible past poses, record it; anchoring will interpolate SCS's own pose buffer instead (not a kill, an adaptation for task-05 and `captions-anchoring` `task-02-face-to-world-anchoring`).
 
 ## Risks, Open Questions, Decisions Needed
 
 - `OnRGBCameraUpdate` may fire in `Update` rather than at frame arrival, adding up to a frame of arrival jitter — the analysis reports the arrival distribution, and the lower envelope still bounds the mapping.
 - Intrinsics may be reported for a resolution different from the delivered frames — record both and check consistency (principal point near image centre).
-- The XREAL pose may be in a different world origin than Unity's camera rig — record both; `captions-anchoring` task-01 resolves conventions.
+- The XREAL pose may be in a different world origin than Unity's camera rig — record both; `captions-anchoring` `task-01-camera-geometry` resolves conventions.
 - Decision needed from the owner before running: protocol duration and number of runs.

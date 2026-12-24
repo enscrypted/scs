@@ -1,4 +1,4 @@
-# Status: Performance, thermal and battery capture
+# Status: Metrics scripts and report generator
 
 **Current Status**: not-started
 **Review**: —
@@ -9,7 +9,7 @@
 <!-- Current Status: not-started | in-progress | blocked | complete | adapted
      Review: — until the task completes, then pending | passed | escalated | waived
      Rules: plan-lifecycle.md section 2. Only execute-task marks a task
-     in-progress. Branch: task/m1-evaluation/task-03-perf-thermal-capture. Status edits ride with
+     in-progress. Branch: task/m1-evaluation/task-01-metrics-scripts. Status edits ride with
      this task's own commits on its task branch; there are no separate
      status-only commits. -->
 

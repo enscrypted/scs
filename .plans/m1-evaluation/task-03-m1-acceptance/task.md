@@ -2,18 +2,18 @@
 
 **Plan**: M1 evaluation (m1-evaluation)
 **Phase**: —
-**Task ID (phase-local)**: task-04
-**Task Path**: task-04-m1-acceptance
-**Depends On**: task-01-pipeline-event-log, task-02-metrics-scripts, task-03-perf-thermal-capture; `captions-anchoring` plan merged (end-to-end M1 pipeline, task-05 wiring)
+**Task ID (phase-local)**: task-03
+**Task Path**: task-03-m1-acceptance
+**Depends On**: task-01-metrics-scripts, task-02-perf-thermal-capture; `captions-anchoring` plan merged to master (end-to-end M1 pipeline, `task-05-m1-pipeline-wiring`)
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 5 (human on device: the owner judges caption readability and anchoring; measurements recorded per constraint 2)
-**Revisit before executing**: ⚠ depends on every M1 plan's actual results: the ASR engine chosen (`asr-benchmark` task-06), the vision throughput (`vision-face-tracking` task-02), the association behaviour (`captions-anchoring` task-04), the event volume and the metric definitions (tasks 01–02), and the soak procedure (task-03).
+**Revisit before executing**: ⚠ depends on every M1 plan's actual results: the ASR engine chosen (`asr-benchmark` `phase-4/task-06-engine-decision`), the vision throughput (`vision-face-tracking` `task-02-face-landmarker-bridge`), the association behaviour (`captions-anchoring` `task-04-association-v1`), the event volume (`timebase-replay` `phase-4/task-08-pipeline-event-log`), the metric definitions (task-01) and the soak procedure (task-02).
 What may change: protocol conditions (distances, angles, lighting), session length, the sample counts that are feasible, which metrics have enough data to report.
 
 ## Objective
 
-Write the M1 test protocol, with "done" thresholds the owner sets *before* any measurement. Run recorded and live sessions under it, compute the results with the task-02 scripts, record the owner's on-device judgement, and decide with the owner whether M1 is done.
+Write the M1 test protocol, with "done" thresholds the owner sets *before* any measurement. Run recorded and live sessions under it, compute the results with the task-01 scripts, record the owner's on-device judgement, and decide with the owner whether M1 is done.
 
 ## Why it matters
 
@@ -28,10 +28,12 @@ This block closes M1 (ROADMAP section 1): captions anchored to one visible speak
 
 ## Context
 
-- Metrics, definitions and report generator: task-02 (`tools/eval/scs_eval/`, `m1-report`). Event log: task-01. Perf capture and soak procedure: task-03.
-- The pipeline under test: `captions-anchoring` task-05 (end-to-end wiring), with association v1 (`captions-anchoring` task-04) including the own-voice heuristic.
+- Metrics, definitions and report generator: task-01 (`tools/eval/scs_eval/`, `python -m scs_eval m1-report`). Event log: `timebase-replay` `phase-4/task-08-pipeline-event-log` (events in each session directory's `events/`, ROADMAP convention 2). Perf capture and soak procedure: task-02.
+- The pipeline under test: `captions-anchoring` `task-05-m1-pipeline-wiring` (end-to-end wiring), with association v1 (`captions-anchoring` `task-04-association-v1`) including the own-voice heuristic.
+- Ground-truth format: the canonical `labels.csv` (ROADMAP convention 3, defined in the [`session-format` contract](../../timebase-replay/contracts/session-format.md)): `speaker` (`p1`, `wearer`, `offscreen`), `start_ns`, `end_ns`, `script_ref`/`text`, `speaker_static`, `notes`. No other label format.
+- **Recorder on vs off (measurement condition).** The recorder writes frames and audio, which perturbs latency and thermals. Latency and thermal distributions therefore come **only from live sessions with the recorder off**; recorded sessions feed **only replay metrics** (WER, placement outcomes, jitter) computed from their labels. Every results row names which kind of session it came from.
 - Ground truth (owner choice, 2026-12-24): scripted speech plus hand-labelled short clips. One consenting speaker reads scripts, and the wearer reads some turns too (own-voice cases).
-- Recording: the dev-build recorder from `timebase-replay` task-07 (with the audio track from `audio-capture` task-05), consenting participants only, stored outside git (dev-drive `recordings/`). Agents open captured media only with the owner's per-case permission (AGENTS.md constraint 3); metrics come from text (event logs) by default.
+- Recording: the dev-build recorder from `timebase-replay` `phase-4/task-07-session-recorder` (with the audio track from `audio-capture` `task-05-audio-recording-and-av-sync`), consenting participants only, stored outside git (dev-drive `recordings/`). Agents open captured media only with the owner's per-case permission (AGENTS.md constraint 3); metrics come from text (event logs) by default.
 - Offline check (AGENTS.md constraint 1): at least one session in airplane mode with the glasses attached.
 - Results files: `docs/measurements/m1-protocol.md` (protocol and thresholds), `docs/measurements/m1-results-{date}.md` (date from `date`). They contain metrics only, never transcript text.
 - Execution gates: ROADMAP section 7. Measurement honesty (constraint 2) is this block's risk area: the owner reviews the results file before commit.
@@ -40,7 +42,7 @@ This block closes M1 (ROADMAP section 1): captions anchored to one visible speak
 
 - [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged), and `captions-anchoring` is merged to master
 - [ ] This task's `status.md` is not already `in-progress` or `complete`
-- [ ] Read: TECHNICAL_DESIGN Performance and acceptance, RESEARCH gate 5, task-02 KB doc (`evaluation-metrics.md`), `docs/measurements/soak-procedure.md`, the M1 plans' measurement files in `docs/measurements/`
+- [ ] Read: TECHNICAL_DESIGN Performance and acceptance, RESEARCH gate 5, task-01 KB doc (`evaluation-metrics.md`), `docs/measurements/soak-procedure.md`, the M1 plans' measurement files in `docs/measurements/`
 - [ ] Do the ⚠ revisit: list what each M1 plan actually delivered and measured; adjust protocol conditions and feasible sample counts; record adaptations
 - [ ] Participants have given explicit consent for recording (constraint 3); the consent record lives with the recordings outside git
 - [ ] Device versions recorded (fingerprint, glasses firmware, SDK, Control Glasses, editor, model) per DEV_SETUP section 11
@@ -49,9 +51,9 @@ This block closes M1 (ROADMAP section 1): captions anchored to one visible speak
 
 ### In
 - `docs/measurements/m1-protocol.md`: conditions, scripts, wearer turns, face-leaving-frame segments, session length, sample counts, thresholds, analysis rules
-- Recorded sessions (for replay and labelling) and live sessions on device
-- Labelling of short clips per the task-02 sheet format
-- Running `m1-report`, the soak run (task-03 procedure), and the airplane-mode check
+- Recorded sessions (for replay metrics and labelling) and live sessions with the recorder off (for latency and thermal metrics and the on-device judgement)
+- Labelling of short clips in the canonical `labels.csv`
+- Running `m1-report`, the soak run (task-02 procedure), and the airplane-mode check
 - The owner's rung-5 judgement (readability, anchoring stability, panel behaviour), recorded as structured notes
 - The M1 decision with the owner; updates to TODO.md (M1-related items) and the README status line if warranted
 
@@ -66,16 +68,18 @@ This block closes M1 (ROADMAP section 1): captions anchored to one visible speak
 |------|--------|-------|
 | `docs/measurements/m1-protocol.md` | create | Committed (with owner OK) **before** the first measured session |
 | `docs/measurements/m1-results-{date}.md` | create | Generated by `m1-report`, then annotated with the owner's judgement and decision |
-| `docs/measurements/m1-soak-{date}.md` | create | Soak run per task-03 procedure |
-| `tools/eval/scripts/m1/` (script texts) | create | Synthetic or public-domain reading scripts (no personal content); the labelling templates for this protocol |
+| `docs/measurements/m1-soak-{date}.md` | create | Soak run per task-02 procedure |
+| `tools/eval/scripts/m1/` (script texts) | create | Synthetic or public-domain reading scripts (no personal content) with `script_ref` ids for `labels.csv`; reuse `tools/asr-bench/scripts/*.txt` where they fit |
+| `docs/measurements/README.md` | modify (if needed) | Add the M1 protocol/results naming (file created by `asr-benchmark`) |
+| `docs/ai-knowledge/development/evaluation-metrics.md` | modify (if warranted) | Labelling workflow notes (file created by task-01) |
 | `TODO.md` | modify | Check off M1-related items that the results support; add findings for M2 |
 | `README.md` | modify (if warranted) | Status line, only claims the results support |
 | `RESEARCH.md` | modify (if warranted) | Gate 5 progress (room-level single-speaker feasibility), with measured rows |
 
 ### Do NOT Modify
 
-- `Assets/**` (no tuning here: defects go to the owning plan)
-- `tools/eval/scs_eval/**` (task-02; if a metric bug is found, `add-defect` against task-02)
+- `SCS-Unity-Project/Assets/**` (no tuning here: defects go to the owning plan)
+- `tools/eval/scs_eval/**` (task-01; if a metric bug is found, `add-defect` against task-01)
 - Recordings and event logs: never committed
 
 ## Implementation Steps
@@ -91,7 +95,7 @@ Explain why thresholds come first. Draft `m1-protocol.md` covering:
   - pauses
 - **Session length**: chosen from observed conversational use; the soak run uses at least this length.
 - **Sample counts**: utterances per condition, at least the plan kill criterion 2 minimum.
-- **Recorded sessions** for labelling and replay vs **live sessions** for on-device judgement.
+- **Recorded sessions** for labelling and replay metrics (WER, placement, jitter) vs **live sessions with the recorder off** for latency and thermal distributions and the on-device judgement. Each results row states its session kind.
 - **Airplane-mode** session.
 
 Show the draft and discuss the alternatives the owner rejects, for example a TV or speaker as the "speaker": no face, and the wrong signal for visual activity.
@@ -107,22 +111,22 @@ The owner fills the thresholds table:
 - thermal condition at the end of the session;
 - the readability judgement criteria.
 
-The agent explains each metric's definition (task-02) and suggests how the owner might choose, for example from observing a normal conversation, but proposes no numbers of its own. Commit the protocol with the owner's OK before any measured session.
+The agent explains each metric's definition (task-01) and suggests how the owner might choose, for example from observing a normal conversation, but proposes no numbers of its own. Commit the protocol with the owner's OK before any measured session.
 
 ### Step 3: Scripts and labelling templates
-Prepare reading scripts from public-domain or synthetic text, with marked turns (speaker vs wearer) and markers for the segment changes. Prepare the labelling sheet templates (task-02 format). Show them.
+Prepare reading scripts from public-domain or synthetic text, with marked turns (speaker vs wearer) and markers for the segment changes. Prepare empty `labels.csv` templates (canonical schema, convention 3) with `script_ref` ids and `speaker_static` marked for the static segments used by the jitter metric. Show them.
 
 ### Step 4: Recorded sessions and labelling
-With consenting participants, record the protocol sessions with the dev recorder and event log, placing `app/marker` events at script markers. Pull them (owner OK) to the dev drive. Label onsets, offsets and speakers for the short-clip subset. The owner does the labelling, or the agent helps with the owner's per-case permission for media access (constraint 3). Show the label counts per condition and check the kill criterion 2 minimum.
+With consenting participants, record the protocol sessions with the dev recorder and event log, placing `app/marker` events at script markers. Pull them (owner OK) to the dev drive. Label speaking intervals (`speaker`, `start_ns`, `end_ns`, `script_ref`, `speaker_static`) in `labels.csv` for the short-clip subset. The owner does the labelling, or the agent helps with the owner's per-case permission for media access (constraint 3). Show the label counts per condition and check the kill criterion 2 minimum.
 
 ### Step 5: Live sessions and the owner's judgement
-Run the live sessions on device under the protocol. The owner records structured notes per session: readability, anchoring stability, panel behaviour, failures seen (the caption landing on the wrong place, flicker, lag). Agents receive only the notes and the event logs.
+Run the live sessions on device under the protocol, with the recorder **off** and the event log on, placing `app/marker` events at script markers. The owner records structured notes per session: readability, anchoring stability, panel behaviour, failures seen (the caption landing on the wrong place, flicker, lag). Agents receive only the notes and the event logs.
 
 ### Step 6: Soak and airplane-mode runs
-Run the soak procedure (task-03) for at least the protocol session length with the full pipeline, and one airplane-mode session (constraint 1). Record both with metadata.
+Run the soak procedure (task-02) for at least the protocol session length with the full pipeline, and one airplane-mode session (constraint 1). Record both with metadata.
 
 ### Step 7: Compute and compare
-Run `m1-report` on the recorded and live sessions. Fill in the results file: distributions per condition, drop/gap counts, the comparison against each pre-set threshold (pass/fail per row, n shown), the owner's judgement, and an honest "not measured" for anything missing. Show it to the owner. Explain any failing row in terms of the events, for example where the latency tail comes from (which stage, or thermal state).
+Run `python -m scs_eval m1-report` on the recorded sessions (replay metrics) and the live sessions (latency and thermal metrics), writing `docs/measurements/m1-results-{date}.md`. Fill in the results file: distributions per condition and session kind, drop/gap counts, the comparison against each pre-set threshold (pass/fail per row, n shown), the owner's judgement, and an honest "not measured" for anything missing. Show it to the owner. Explain any failing row in terms of the events, for example where the latency tail comes from (which stage, or thermal state).
 
 ### Step 8: Decision and follow-ups
 With the owner: is M1 done? If yes, update TODO.md and the README status, using only claims the results support. If no, file defects against the owning plans (`add-defect`) or record the open gaps for re-runs. Either way, list the findings that feed M2 planning (decision D10: association approach) in the results file.
@@ -131,6 +135,7 @@ With the owner: is M1 done? If yes, update TODO.md and the README status, using 
 
 - [ ] Protocol committed before measurement (git history shows its commit precedes the results commit)
 - [ ] `m1-report` runs on every session; reports refuse incomplete metadata
+- [ ] Latency and thermal rows come only from recorder-off live sessions; replay-metric rows only from recorded sessions (checked against the session manifests)
 - [ ] Kill criterion 2 checked: labelled utterance count ≥ the owner-set minimum
 - [ ] Airplane-mode session completes with the glasses attached (constraint 1)
 - [ ] Rung 5: owner judgement recorded for every live session
@@ -145,7 +150,7 @@ With the owner: is M1 done? If yes, update TODO.md and the README status, using 
 ## Owner Review Checklist
 
 - [ ] The thresholds were written and committed before the first measured session
-- [ ] Every number in the results file has n, conditions and the constraint-2 metadata
+- [ ] Every number in the results file has n, conditions, its session kind (recorded vs live recorder-off) and the constraint-2 metadata
 - [ ] Wrong placements (especially wearer speech) are reported separately from WER
 - [ ] Failures are described honestly, with "not measured" where data is missing
 - [ ] Your on-device judgement is recorded in your own words
@@ -164,7 +169,7 @@ Questions you should be able to answer afterwards:
 - [ ] Recorded and live sessions run; results computed and recorded with full metadata
 - [ ] Owner rung-5 judgement recorded; M1 decision recorded (done, or defects/gaps listed)
 - [ ] TODO/README/RESEARCH updated as warranted
-- [ ] Changes committed on `task/m1-evaluation/task-04-m1-acceptance`
+- [ ] Changes committed on `task/m1-evaluation/task-03-m1-acceptance`
 - [ ] `status.md` updated
 
 ## Kill Criteria
@@ -175,7 +180,13 @@ Questions you should be able to answer afterwards:
 ## Risks, Open Questions, Decisions Needed
 
 - **Risk**: thresholds set after a glance at early numbers. Mitigation: the protocol commit precedes all measured sessions; any later change is recorded as a protocol amendment with a reason.
+- **Risk**: the recorder perturbs latency and thermals. Mitigation: latency/thermal figures only from recorder-off live sessions (Context).
 - **Risk**: one speaker and one room overfit the results. Mitigation: the results state their conditions; generalization is explicitly not claimed.
 - **Risk**: consent gaps for recordings. Mitigation: consent recorded before recording; no bystanders in frame.
 - **Open**: protocol session length. Provisional: owner-chosen from observed conversation.
 - **Decisions needed from owner**: all thresholds (Step 2), the M1 done decision (Step 8).
+
+## Conflict Avoidance Notes
+
+- `RESEARCH.md` and `docs/ai-knowledge/development/evaluation-metrics.md` may also be modified by task-01. This task depends on task-01, so they never run in parallel (ROADMAP convention 10).
+- `TODO.md`, `README.md` and `RESEARCH.md` are shared root docs: if another plan is open at the same time, merge sequentially (ROADMAP section 3).

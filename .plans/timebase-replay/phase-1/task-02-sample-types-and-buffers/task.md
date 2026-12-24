@@ -37,7 +37,7 @@ These types are the seam between "where data comes from" (glasses or a recording
 
 ## Context
 
-- Contract: [`contracts/sensor-samples.md`](../../contracts/sensor-samples.md) (draft). This block implements it, resolves its Open Questions 1 and 2, and freezes it with `manage-contracts` (every consuming task in this plan listed under Reviewed by; later plans reference the merged code).
+- Contract: [`contracts/sensor-samples.md`](../../contracts/sensor-samples.md) (draft). This block implements it, resolves all four of its Open Questions (1 and 2 here; 3 and 4 are already settled in the contract by the planning review: no pose on `FrameSample`, add later through the change protocol if needed; `discontinuity` flag on `AudioChunk`: yes), and freezes it with `manage-contracts` (every consuming task in this plan listed under Reviewed by; later plans reference the merged code).
 - `SCS.Core` is engine-free: use `System.Numerics.Vector3`/`Quaternion`, not `UnityEngine` types. Conversions to Unity types live in Runtime/XREAL assemblies (task-05).
 - Unity world axes are left-handed with Y up; document that `PoseSample` uses Unity's axes so no conversion happens between XREAL/Unity and Core.
 
@@ -50,7 +50,7 @@ These types are the seam between "where data comes from" (glasses or a recording
 ## Scope
 
 ### In
-- `FrameSample`, `FramePlane`, `FrameFormat`, `AudioChunk`, `PoseSample`, quality enums, `TrackingState`
+- `FrameSample`, `FramePlane`, `FrameFormat`, `AudioChunk` (including the `Discontinuity` flag), `PoseSample`, quality enums, `TrackingState`
 - `ISampleSource<T>` plus `IFrameSource`, `IAudioSource`, `IPoseSource`
 - `BufferPool` (byte and float arrays by size class) with rent/return accounting
 - `TimedRingBuffer<T>` (fixed capacity, push, find bracketing samples for time t, oldest/newest)
@@ -58,7 +58,7 @@ These types are the seam between "where data comes from" (glasses or a recording
 - `FakeFrameSource`/`FakeAudioSource`/`FakePoseSource` in the test assembly for later tests
 
 ### Out
-- Real sources (task-05 device, task-06 replay, `audio-capture` task-02)
+- Real sources (task-05 device, task-06 replay, `audio-capture` `task-02-audio-source-bridge`)
 - Session files (task-04)
 
 ## File Ownership
@@ -77,13 +77,16 @@ These types are the seam between "where data comes from" (glasses or a recording
 
 ### Do NOT Modify
 
-- `SCS-Unity-Project/Assets/SCS/Core/Time/*`, `Assets/SCS/Android/Time/*`, `Assets/SCS/Runtime/Time/*` — owned by phase-1/task-01-monotonic-clock
+- `SCS-Unity-Project/Assets/SCS/Core/Time/*`, `Assets/SCS/Runtime/Time/*`, `Tests/EditMode/SCS.Tests.EditMode.asmdef` — owned by phase-1/task-01-monotonic-clock in this phase
 - XREAL, Runtime or Replay code — later tasks
 
 ## Implementation Steps
 
+### Step 0: Compile check for `System.Numerics` in an engine-free assembly
+Before anything else, add a throwaway type using `System.Numerics.Vector3`/`Quaternion` to `SCS.Core` (`noEngineReferences: true`, .NET Standard 2.1) and run a rung-1 batchmode compile for the Editor and an Android (IL2CPP) player build. Expected to work (they are part of .NET Standard 2.1), but it is unverified in this project. If either build fails, fall back to small own structs (`Vec3`, `Quat`) in `Core/Sensors/` with the same fields, record the adaptation, and amend the contract's notation note. Remove the throwaway type once the real types exist.
+
 ### Step 1: Walk through the contract
-Explain each field of the three sample types and why it exists (capture vs read time, quality flags, sequence for drop detection, strides). Decide contract Open Question 1 (structs vs pooled classes): show the trade-off (struct copies of plane arrays vs class allocation once per pool slot) and pick; record it in the contract Change Log. Decide Open Question 2 (keep `RGB24` in the enum or not).
+Explain each field of the three sample types and why it exists (capture vs read time, quality flags, sequence for drop detection, strides). Decide contract Open Question 1 (structs vs pooled classes): show the trade-off (struct copies of plane arrays vs class allocation once per pool slot) and pick; record it in the contract Change Log. Decide Open Question 2 (keep `RGB24` in the enum or not). Walk the owner through the two answers the planning review already settled (no pose on `FrameSample`; the `discontinuity` flag on `AudioChunk`, which `audio-capture` `task-02-audio-source-bridge` sets on route changes and gaps) so the contract can be frozen with no open questions.
 
 ### Step 2: Sample types
 Write the types. No Unity references; `System.Numerics` only. Show how the I420 plane sizes follow from width/height (Y = w×h, U and V = (w/2)×(h/2) when even) and where strides come in.
@@ -106,7 +109,7 @@ Add tests asserting `drain`/`release`/`TryGetBracket` do not allocate in steady 
 ## Testing
 
 - [ ] EditMode tests listed in steps 3–7 — `tools/unity/run-tests.sh EditMode`, XML parsed (total > 0, failed = 0)
-- [ ] Rung 1 compile clean
+- [ ] Rung 1 compile clean (Editor and Android player; Step 0 and at the end)
 - [ ] Existing tests still pass; `pre-commit-check` passes
 - Test data: synthetic values only
 
@@ -130,14 +133,16 @@ Add tests asserting `drain`/`release`/`TryGetBracket` do not allocate in steady 
 
 - [ ] Types, interfaces, pool, ring buffer and interpolator implemented with passing EditMode tests (parsed XML)
 - [ ] Steady-state allocation tests pass (or a documented GC-count alternative)
-- [ ] `sensor-samples` contract open questions 1–2 resolved and the contract frozen
+- [ ] `System.Numerics` compile check done (or own-struct fallback recorded)
+- [ ] `sensor-samples` contract open questions 1–2 resolved (3–4 were settled at planning), Open Questions section empty, contract frozen
 - [ ] Changes committed on `task/timebase-replay/phase-1/task-02-sample-types-and-buffers` (owner approved)
 - [ ] `status.md` updated
 
 ## Risks, Open Questions, Decisions Needed
 
-- Contract Open Question 3 (head pose on `FrameSample`) stays open until task-03; do not freeze it into the type — provisional answer "no" keeps the type simpler.
-- Contract Open Question 4 (audio discontinuity flag) — provisional: add a `discontinuity` bool to `AudioChunk` now (cheap, avoids a later contract amendment).
+- Head pose on `FrameSample`: settled "no" at planning. If task-03 later shows consumers need `GetHeadPoseAtTime` results attached to frames, add an optional field through the contract change protocol (`manage-contracts`), not by editing the frozen type.
+- `Discontinuity` on `AudioChunk`: settled "yes" at planning; the session-format audio index carries the same column so replay stays byte- and flag-identical.
+- `System.Numerics` under IL2CPP in a `noEngineReferences` assembly is assumed, not verified — Step 0 checks it first.
 - No owner decision needed before starting.
 
 ## Conflict Avoidance Notes

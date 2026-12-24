@@ -24,7 +24,7 @@ The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how eve
 - **EditMode vs PlayMode tests.** EditMode tests run in the Editor without entering Play Mode (good for pure logic); PlayMode tests run frames and MonoBehaviours, which replay delivery and the visualizer need.
   - [Unity Test Framework: Edit Mode vs Play Mode tests](https://docs.unity3d.com/Packages/com.unity.test-framework@1.4/manual/edit-mode-vs-play-mode-tests.html)
 - **Determinism.** Given the same session and stepped clock, a replay must produce exactly the same sequence every run; tests rely on that.
-- **Assembly boundaries.** `SCS.Replay` depends on `SCS.Core` only (plus Unity for the visualizer component), so it can be referenced by tests and by the app's Editor play mode without pulling in device code.
+- **Assembly boundaries.** `SCS.Replay` depends on `SCS.Core` only among SCS assemblies (plus UnityEngine for the visualizer component), so it can be referenced by tests and by the composition root in `SCS.Runtime` without pulling in device code (ROADMAP section 2).
   - [Unity: assembly definition files](https://docs.unity3d.com/Manual/assembly-definition-files.html)
 
 ## Context
@@ -32,7 +32,8 @@ The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how eve
 - Contracts `sensor-samples` (frozen, task-02) and `session-format` (frozen, task-04). Session reader in `Assets/SCS/Core/Sessions/SessionReader.cs`.
 - Synthetic sessions from `tools/sessions/make_synthetic_session.py` (with `ground_truth.json`) and C#-built test sessions from task-04's test helpers.
 - Planned layout: `Assets/SCS/Sensors/Replay/` → `SCS.Replay.asmdef` (SCS-Unity-Project/AGENTS.md).
-- The PlayMode test assembly was created by `foundations` task-01; add a reference to `SCS.Replay` (a file from an earlier plan; allowed after `foundations` merged).
+- The PlayMode test assembly was created by `foundations` `phase-1/task-01-test-infrastructure`; add a reference to `SCS.Replay` (a file from an earlier plan; allowed after `foundations` merged).
+- Later plans add replay sources for their optional tracks in this assembly (for example `vision-face-tracking` `task-03-session-face-annotation` adds a face-observation replay source). `ReplaySession` therefore exposes the manifest's track list and skips unknown tracks per the contract's extension rule, so adding a track never requires changing the three core sources.
 
 ## Before You Start
 
@@ -48,7 +49,7 @@ The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how eve
 - PlayMode test: replay a C#-built synthetic session in stepped mode and assert order, timestamps and payload identity against the ground truth
 
 ### Out
-- Feeding replay into the full M1 pipeline (`captions-anchoring` task-05)
+- Feeding replay into the full M1 pipeline (`captions-anchoring` `task-05-m1-pipeline-wiring`)
 - Audio playback through speakers (not needed; level display only)
 
 ## File Ownership
@@ -83,10 +84,10 @@ Show how a recorded sample's timestamp relates to replay delivery in each mode, 
 Implement the three modes behind one small API (`CurrentNs`, `Advance`/`Tick(realDelta)`, `Mode`). Test each mode with a `ManualTimeSource` from task-01.
 
 ### Step 3: `ReplaySession` and the three sources
-Open a session with the task-04 reader; each source delivers samples whose timestamp is at or before the replay clock's current time, through pooled buffers, honouring `drain`/`release`. Explain how audio chunk boundaries are preserved exactly as recorded.
+Open a session with the task-04 reader; each source delivers samples whose timestamp is at or before the replay clock's current time, through pooled buffers, honouring `drain`/`release`. Explain how audio chunk boundaries and `discontinuity` flags are preserved exactly as recorded, and how unknown tracks are skipped.
 
 ### Step 4: PlayMode test
-Build a synthetic session in a temp directory (task-04's C# helper), replay it stepped, and assert: every sample delivered once, in order, with identical timestamps and payload bytes; frame counters match the ground truth; pool fully returned at the end. Run with `tools/unity/run-tests.sh PlayMode`.
+Build a synthetic session in a temp directory (task-04's C# helper), replay it stepped, and assert: every sample delivered once, in order, with identical timestamps, payload bytes and audio `discontinuity` flags; frame counters match the ground truth; an extra unknown track in the manifest is skipped without error; pool fully returned at the end. Run with `tools/unity/run-tests.sh PlayMode`.
 
 ### Step 5: Visualizer and menu
 `ReplayVisualizer` draws pose, frame and audio level; the Editor menu opens a session folder (a Python-generated synthetic session or, later, a device recording) and plays it in real time. Scene objects are created from code at play time (no committed scene edits needed; if a scene is needed, build it with an Editor script per constraint 7).
@@ -124,7 +125,7 @@ The owner opens a synthetic session with the menu and watches the pose gizmo, fr
 - [ ] Changes committed on `task/timebase-replay/phase-4/task-06-replay-sources` (owner approved)
 - [ ] `status.md` updated
 
-### Kill Criteria
+## Kill Criteria
 - If replay does not reproduce recorded order and timestamps exactly, the plan's third kill criterion applies: fix the format or reader before any other plan builds on replay.
 
 ## Risks, Open Questions, Decisions Needed

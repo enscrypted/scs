@@ -2,13 +2,13 @@
 
 **Plan**: M1 evaluation (m1-evaluation)
 **Phase**: —
-**Task ID (phase-local)**: task-03
-**Task Path**: task-03-perf-thermal-capture
-**Depends On**: task-01-pipeline-event-log; `foundations` plan merged (Android bridge pattern, build and deploy scripts, debug HUD)
+**Task ID (phase-local)**: task-02
+**Task Path**: task-02-perf-thermal-capture
+**Depends On**: `foundations` plan merged (Android bridge pattern, build and deploy scripts, debug HUD with the `HudLines` registry); `timebase-replay` plan merged (`IEventSink` and the event writer from `phase-4/task-08-pipeline-event-log`, session directory)
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 4 (device build installs, runs, sampler events pulled and cross-checked)
-**Revisit before executing**: ⚠ depends on what `asr-benchmark` task-05 (sustained thermal runs) and `asr-integration` task-06 (device load test) already built for thermal sampling.
+**Revisit before executing**: ⚠ depends on what `asr-benchmark` `phase-3/task-05-sustained-thermal-runs` and `asr-integration` `phase-3/task-06-device-load-test` already built for thermal sampling.
 What may change: reuse their sampler code instead of writing a new one, or promote theirs into this shared component; the sampling interval actually allowed for `getThermalHeadroom` on the S25.
 
 ## Objective
@@ -29,7 +29,8 @@ M1's "done" includes thermals over the protocol's session length (ROADMAP sectio
 
 ## Context
 
-- Events go through `IEventSink` from task-01 (`stage: "perf"`, types `thermal`, `battery`, `frames` in `../contracts/pipeline-events.md`). If a field must change, use the contract change protocol (`manage-contracts`).
+- Events go through `IEventSink` (`SCS.Core`, built by `timebase-replay` `phase-4/task-08-pipeline-event-log`): `stage: "perf"`, types `thermal`, `battery`, `frames` in the [`pipeline-events` contract](../../timebase-replay/contracts/pipeline-events.md) (owned by `timebase-replay`; `snake_case` keys, ns as JSON integers). They land in the session directory's `events/` (ROADMAP convention 2). If a field must change, that is a cross-plan change for the owner, not an edit here.
+- Assembly direction (ROADMAP section 2): interfaces in `SCS.Core`, Android implementations in `SCS.Android` (references `SCS.Core` only), the sampler in `SCS.Runtime` (composition root). The optional HUD line registers through the `HudLines` registry in `SCS.Core` (convention 8).
 - Native bridge pattern: C# interface + Editor stub + Android implementation, `AndroidJavaObject`/`AndroidJavaClass` in `using`, called on the main thread at a low rate (SCS-Unity-Project/AGENTS.md). No new `.androidlib` is needed: `PowerManager` and `BatteryManager` are reachable through `AndroidJavaObject` from the activity context. Reflection/JNI targets may need `link.xml`/`[Preserve]` (constraint 10).
 - Constraint 10: no allocations, LINQ or closures in `Update`-family methods. Sampling runs on a timer at a low rate, and JNI objects are cached.
 - Devices (constraint 12): reading `dumpsys thermalservice` and `dumpsys battery` is fine (read-only). Installing builds, recording Perfetto traces, and pulling files need the owner's OK. Traces are gitignored (`*.perfetto-trace`, `*.pftrace`, `artifacts/`).
@@ -41,16 +42,16 @@ M1's "done" includes thermals over the protocol's session length (ROADMAP sectio
 
 - [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged)
 - [ ] This task's `status.md` is not already `in-progress` or `complete`
-- [ ] Read: task-01's KB doc (`docs/ai-knowledge/architecture/pipeline-event-log.md`), `docs/ai-knowledge/development/device-debugging.md` (logs and diagnostics, Profiler), DEV_SETUP sections 9 and 11
-- [ ] Do the ⚠ revisit: check for sampler code from `asr-benchmark` task-05 or `asr-integration` task-06 and decide with the owner whether to reuse or replace it; record it in Adaptations
-- [ ] Owner sets the sampler intervals (thermal, battery, frame window) and the overhead tolerance for the A/B (plan kill criterion 3) before measuring
+- [ ] Read: the event-log KB doc from `timebase-replay` (`docs/ai-knowledge/architecture/pipeline-event-log.md`), `docs/ai-knowledge/development/device-debugging.md` (logs and diagnostics, Profiler), DEV_SETUP sections 9 and 11
+- [ ] Do the ⚠ revisit: check for sampler code from `asr-benchmark` `phase-3/task-05-sustained-thermal-runs` or `asr-integration` `phase-3/task-06-device-load-test` and decide with the owner whether to reuse or replace it; record it in Adaptations
+- [ ] Owner sets the sampler intervals (thermal, battery, frame window) and the overhead tolerances for both A/B comparisons (both under plan kill criterion 3) before measuring
 
 ## Scope
 
 ### In
 - `IDeviceThermals`/`IDeviceBattery` interfaces (Core or Android assembly per the bridge pattern) with Android implementations and Editor stubs
 - `PerfSampler` MonoBehaviour: timed sampling, `FrameTimingManager` windows, emission as `perf` events
-- Optional on-glasses HUD line (thermal status, headroom) using the `foundations` debug HUD
+- Optional on-glasses HUD line (thermal status, headroom) registered through `HudLines` (`foundations` `phase-2/task-04-logging-and-session-info`)
 - `tools/eval/perfetto/scs-trace.pbtxt` trace config and `record-trace.sh`
 - `docs/measurements/soak-procedure.md`
 - One device run with `dumpsys` cross-checks, one Perfetto trace recorded, one A/B overhead check
@@ -70,7 +71,7 @@ M1's "done" includes thermals over the protocol's session length (ROADMAP sectio
 | `SCS-Unity-Project/Assets/SCS/Core/Telemetry/DeviceHealth.cs` | create | Plain structs and interfaces (`IDeviceThermals`, `IDeviceBattery`), engine-free |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Telemetry/PerfSampler.cs` | create | Timed sampling, frame-timing windows, emission |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Telemetry/PerfSamplerTests.cs` | create | Windowing math, NaN/unavailable handling, emission with fakes |
-| `SCS-Unity-Project/Assets/link.xml` (or the existing link file) | modify (if needed) | Preserve JNI targets |
+| `SCS-Unity-Project/Assets/link.xml` (or the existing link file) | modify (if needed) | Preserve JNI targets (shared root file: merge sequentially, ROADMAP section 3) |
 | `tools/eval/perfetto/scs-trace.pbtxt` | create | Scheduling, CPU frequency, thermal, app sections |
 | `tools/eval/perfetto/record-trace.sh` | create | Wraps on-device `perfetto` / `record_android_trace`; output to `artifacts/` |
 | `tools/eval/scs_eval/perf_summary.py` + `tools/eval/tests/test_perf_summary.py` | create (optional) | Distributions of perf events |
@@ -80,9 +81,9 @@ M1's "done" includes thermals over the protocol's session length (ROADMAP sectio
 
 ### Do NOT Modify
 
-- `Assets/SCS/Core/Telemetry/PipelineEvent.cs`, `EventLogWriter.cs`, `EventPrivacyGate.cs`, `EventJson.cs`, `IEventSink.cs`, `Assets/SCS/Runtime/Telemetry/EventLogHost.cs`: task-01. Use its registration hook. Contract changes go through `manage-contracts`.
-- `tools/eval/scs_eval/events.py`, `metrics_m1.py`, `report_m1.py`, `references.py`, `distributions.py`: task-02
-- `ProjectSettings/*`, scenes, prefabs (constraint 7)
+- `SCS-Unity-Project/Assets/SCS/Core/Telemetry/` event-log files (`PipelineEvent.cs`, `EventLogWriter.cs`, `EventPrivacyGate.cs`, `EventJson.cs`, `IEventSink.cs`) and `SCS-Unity-Project/Assets/SCS/Runtime/Telemetry/EventLogHost.cs`: owned by `timebase-replay` `phase-4/task-08-pipeline-event-log`. Use `IEventSink`; field changes are a cross-plan change for the owner.
+- `tools/eval/scs_eval/events.py`, `script_refs.py`, `metrics_m1.py`, `report_m1.py`, `stats.py`, `report.py`, `__main__.py`: task-01 (`scs_eval/sessions/`: owned by `timebase-replay`)
+- `SCS-Unity-Project/ProjectSettings/*` (except through `ProjectSettingsSetup` with the owner's OK, Step 4), scenes, prefabs (constraint 7)
 
 ## Implementation Steps
 
@@ -90,16 +91,16 @@ M1's "done" includes thermals over the protocol's session length (ROADMAP sectio
 Explain thermal status vs headroom, the battery APIs and their limits, and frame timing. Show the contract's `perf` event fields. Agree the intervals with the owner, respecting the documented minimum interval for headroom polling. Alternatives rejected for now: Adaptive Performance package (Samsung provider deprecated per the research digest, and the Android provider has no level control); periodic `dumpsys` from the Mac (needs adb throughout and is not on the app's timeline, so it is used only as a cross-check).
 
 ### Step 2: Engine-free interfaces and fakes
-Write `DeviceHealth.cs` with readings as plain structs (status int, headroom float or "unavailable", forecast seconds; level, current or "unavailable", temperature, plugged) and interfaces. Show fakes used by tests.
+Write `DeviceHealth.cs` (in `SCS.Core`, engine-free) with readings as plain structs (status int, headroom float or "unavailable", forecast seconds; level, current or "unavailable", temperature, plugged) and interfaces. Show fakes used by tests.
 
 ### Step 3: Android implementations and Editor stubs
 Get `PowerManager` and `BatteryManager` from the current activity's context once, cache the Java objects, and dispose them in `OnDestroy`. Read `getCurrentThermalStatus()`, `getThermalHeadroom(forecast)` (treat NaN as unavailable), the battery property for current (null if unsupported), and the sticky intent extras for temperature and plug state. Wrap everything in `#if UNITY_ANDROID && !UNITY_EDITOR`, and Editor stubs return "unavailable". Show the code and explain JNI object lifetime and why these calls stay on the main thread at a low rate. **Risk area: native interop. Both reviews apply.**
 
 ### Step 4: PerfSampler and frame-timing windows
-A MonoBehaviour samples thermals and battery on their intervals using unscaled time, calls `FrameTimingManager.CaptureFrameTimings()` every frame, and aggregates CPU/GPU frame times into windows using preallocated arrays (no allocation per frame). At each window end it emits `perf/frames` with n, medians and the p95 frame time. Show the windowing math with EditMode tests over synthetic frame-time sequences, including frames where timings are unavailable. Note: `FrameTimingManager` needs the Frame Timing Stats player setting. Check whether it is enabled; turning it on is a `ProjectSettings` change, which goes through `ProjectSettingsSetup` and is called out in the report (AGENTS.md "Things to Avoid" 3), with the owner's OK.
+A MonoBehaviour samples thermals and battery on their intervals using unscaled time, calls `FrameTimingManager.CaptureFrameTimings()` every frame, and aggregates CPU/GPU frame times into windows using preallocated arrays (no allocation per frame). At each window end it emits `perf/frames` through `IEventSink` with n, medians and the p95 frame time. Show the windowing math with EditMode tests over synthetic frame-time sequences, including frames where timings are unavailable. Note: `FrameTimingManager` needs the Frame Timing Stats player setting. Check whether it is enabled; turning it on is a `ProjectSettings` change, which goes through `ProjectSettingsSetup` and is called out in the report (AGENTS.md "Things to Avoid" 3), with the owner's OK.
 
 ### Step 5: Device run and cross-check (rung 4)
-Build a dev APK and run a short session. While it runs, take `adb shell dumpsys thermalservice` and `adb shell dumpsys battery` readings (read-only) at noted times. Pull the event log (task-01 script, owner OK) and compare: status values, battery level and temperature. Record the comparison in `docs/measurements/perf-sampler-check-{date}.md` with constraint-2 metadata. Agents read text output only.
+Build a dev APK and run a short session. While it runs, take `adb shell dumpsys thermalservice` and `adb shell dumpsys battery` readings (read-only) at noted times. Pull the session's `events/` (the `timebase-replay` session pull tooling, owner OK) and compare: status values, battery level and temperature. Record the comparison in `docs/measurements/perf-sampler-check-{date}.md` with constraint-2 metadata. Agents read text output only.
 
 ### Step 6: Perfetto recipe
 Write `scs-trace.pbtxt` (scheduling, CPU frequency, thermal zones if exposed, `atrace` app category for the SCS process) and `record-trace.sh` (duration argument, output to `artifacts/traces/`, prints the file path and size). Run once with the owner's OK and open the trace in the Perfetto UI (the owner looks; the agent gets text such as `trace_processor` query output if the owner wants analysis). Explain what to look for: big-core frequency drops, thermal zone temperatures, main-thread gaps.
@@ -107,21 +108,23 @@ Write `scs-trace.pbtxt` (scheduling, CPU frequency, thermal zones if exposed, `a
 ### Step 7: Soak procedure and overhead A/B
 Write `docs/measurements/soak-procedure.md`:
 - preconditions: battery-only, a starting battery-level band set by the owner, screen on, glasses attached, ambient temperature recorded, airplane mode for the offline check, versions recorded;
-- session length: at least the M1 protocol length (task-04; provisional until then);
+- session length: at least the M1 protocol length (task-03; provisional until then);
 - what is captured: perf events, an optional Perfetto trace for a slice, start/end `dumpsys` snapshots;
 - what is reported: thermal status timeline, headroom distribution, battery drain per unit time, and the frame-time distribution per thermal status.
 
-Run the A/B (sampler on vs off) for kill criterion 3 and record it.
+Run two A/B comparisons on the same live scripted session, each repeated the owner-set number of times, and record both:
+- **sampler on vs off**;
+- **full pipeline event logging on vs off** (also kill criterion 3; moved here from the event-log block during the planning review: `timebase-replay` `phase-4/task-08-pipeline-event-log` measured only the writer's own cost under synthetic load). Compare frame-time median and tail and ASR first-partial latency; a difference above the owner's logging tolerance means lowering event volume (for example `vision/frame` rate) before any M1 acceptance run.
 
 ### Step 8: Optional perf summary
-If time in the block allows and task-02's report would benefit, add `perf_summary.py` to turn `perf` events into distributions (per thermal status), with pytest tests on synthetic events.
+If the block's scope allows and task-01's report would benefit, add `perf_summary.py` to turn `perf` events into distributions (per thermal status), with pytest tests on synthetic events.
 
 ## Testing
 
 - [ ] EditMode: windowing math, unavailable/NaN handling, emission through a fake sink (verification: sampler logic)
 - [ ] `tools/unity/run-tests.sh EditMode`: results XML parsed (total > 0, failed = 0)
 - [ ] Device (rung 4): perf events present in the pulled log; values agree with `dumpsys` snapshots within the resolution of each source (verification: sampler works on device)
-- [ ] A/B overhead recorded against the owner's tolerance (plan kill criterion 3)
+- [ ] Both A/B comparisons (sampler; full event logging) recorded against the owner's tolerances (plan kill criterion 3)
 - [ ] One Perfetto trace recorded per the recipe (file stays in gitignored `artifacts/`)
 - [ ] pytest for `perf_summary.py` if created
 - [ ] Existing tests still pass; `pre-commit-check` passes
@@ -153,7 +156,7 @@ Questions you should be able to answer afterwards:
 - [ ] Perfetto recipe works once; soak procedure written
 - [ ] Sampler overhead A/B within tolerance
 - [ ] Documentation / KB updates done
-- [ ] Changes committed on `task/m1-evaluation/task-03-perf-thermal-capture`
+- [ ] Changes committed on `task/m1-evaluation/task-02-perf-thermal-capture`
 - [ ] `status.md` updated
 
 ## Kill Criteria
@@ -170,4 +173,5 @@ Questions you should be able to answer afterwards:
 
 ## Conflict Avoidance Notes
 
-- Task-02 owns the metrics modules. This task adds only `perf_summary.py` and its test, and does not edit task-02 files.
+- Task-01 owns the metrics modules. This task adds only `perf_summary.py` and its test, and does not edit task-01 files. Task-01 and this task share no files and may run in either order.
+- `SCS-Unity-Project/Assets/link.xml` and `docs/ai-knowledge/development/device-debugging.md` are shared with other plans: merge sequentially (ROADMAP section 3).

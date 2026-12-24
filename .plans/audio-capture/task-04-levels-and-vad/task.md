@@ -8,7 +8,7 @@
 **Issue**: none
 **Milestone**: M1 — one speaker, quiet room ([roadmap section 1](../../ROADMAP.md#1-product-goal-and-milestones))
 **Verification rung required**: 3 (PlayMode replay test), plus a rung-4 live HUD check
-**Revisit before executing**: ⚠ decision D7 depends on `asr-benchmark` task-06. If the chosen engine ships Silero VAD (sherpa-onnx does) and the benchmark shows it is clearly better, this block still builds the energy VAD as a cheap gate and teaching baseline, but its role becomes "pre-gate / diagnostics" rather than "the" VAD. Re-read D7 before starting; the steps barely change.
+**Revisit before executing**: ⚠ decision D7 depends on `asr-benchmark` `phase-4/task-06-engine-decision`. If the chosen engine ships Silero VAD (sherpa-onnx does) and the benchmark shows it is clearly better, this block still builds the energy VAD as a cheap gate and teaching baseline, but its role becomes "pre-gate / diagnostics" rather than "the" VAD. Re-read D7 before starting; the steps barely change.
 
 ## Objective
 
@@ -18,11 +18,11 @@ Build the audio analysis stage on the 16 kHz mono stream:
 - a slowly adapting noise-floor tracker;
 - an energy-based voice activity detector with hysteresis and hangover that emits speech segments with capture timestamps.
 
-All in `SCS.Core`, tested on synthetic signals and on labelled replayed sessions, and shown live on the debug HUD.
+All in `SCS.Core`, tested on synthetic signals and on labelled replayed sessions, emitted as `audio/vad_start`/`audio/vad_end` pipeline events, and shown live on the debug HUD.
 
 ## Why it matters
 
-VAD segments are the first "someone is speaking now" signal on the timebase. Association v1 (`captions-anchoring` task-04) pairs them with visual speech activity, and the own-voice heuristic needs them. Levels and clipping are basic evidence of input quality: a clipped or near-silent input explains bad recognition before anyone blames the model. Levels also feed the M3 noise work later.
+VAD segments are the first "someone is speaking now" signal on the timebase. Association v1 (`captions-anchoring` `task-04-association-v1`) pairs them with visual speech activity, and the own-voice heuristic needs them. Levels and clipping are basic evidence of input quality: a clipped or near-silent input explains bad recognition before anyone blames the model. Levels also feed the M3 noise work later.
 
 ## Concepts you will learn
 
@@ -36,19 +36,20 @@ VAD segments are the first "someone is speaking now" signal on the timebase. Ass
 ## Context
 
 - Input: 16 kHz mono chunks from task-03 with corrected capture timestamps. Output: `LevelFrame` values (per analysis frame: RMS dBFS, peak dBFS, clipped sample count, floor estimate) and `SpeechSegment` events (start/end capture time in BOOTTIME ns, mean level, confidence = margin above floor). Define these small types here in `SCS.Core/Audio/`. If `timebase-replay` already defined a segment type in the sensor-samples contract, reuse it.
-- Replay: `timebase-replay` provides replay sources and a synthetic session generator. Labelled sessions for this block are (a) synthetic: generated speech-like bursts and silence with exact labels, and (b) up to a few consenting scripted recordings whose speech start/end times the owner hand-labels (roadmap interview: scripted speech plus hand-labelled short clips). Store labels as a small text sidecar next to the session, outside git, with the format documented in the KB doc.
+- Replay: `timebase-replay` provides replay sources and a synthetic session generator. Labelled sessions for this block are (a) synthetic: generated speech-like bursts and silence with exact labels, and (b) up to a few consenting scripted recordings whose speaking intervals the owner hand-labels (roadmap interview: scripted speech plus hand-labelled short clips). Labels use the **canonical `labels.csv`** speaking-interval schema in the session-format contract (`../../timebase-replay/contracts/session-format.md`; ROADMAP section 3, convention 3): one row per interval with `speaker` (`p1`…, `wearer`, `offscreen`), `start_ns`, `end_ns` on the capture timebase. For VAD, *speech* is the union of all intervals regardless of speaker; no VAD-specific label file exists. Recorded sessions and their labels stay outside git.
 - Tunables (frame length, thresholds above floor, hangover, floor time constants) are fields of a settings object, not literals scattered in code (no magic numbers). Their initial values are design choices explained in Step 1, then tuned on labelled data. Record the final values with the data they were tuned on.
 - Silero VAD v6.3 (MIT) exists and comes bundled with sherpa-onnx 2.0.4 (both verified 2026-12-24). This block does **not** add it.
-- HUD from `foundations` task-04 (public API only).
+- HUD lines through the `HudLines` registry in `SCS.Core` (`foundations` `phase-2/task-04-logging-and-session-info`; convention 8).
+- Pipeline events: `IEventSink` from `timebase-replay` `phase-4/task-08-pipeline-event-log`. This block emits `audio/vad_start` and `audio/vad_end` (`capture_ns` = first/last sample of the speech region, `level_dbfs`) per `../../timebase-replay/contracts/pipeline-events.md`.
 
 ## Before You Start
 
 - [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged)
 - [ ] This task's `status.md` is not already `in-progress` or `complete` (if it is, investigate first)
-- [ ] Re-read the ⚠ note: is D7 decided? If `asr-benchmark` task-06 has run, read its decision record
+- [ ] Re-read the ⚠ note: is D7 decided? If `asr-benchmark` `phase-4/task-06-engine-decision` has run, read its decision record
 - [ ] Read the referenced docs and contracts:
   - `../../timebase-replay/contracts/sensor-samples.md`, replay source docs
-  - `docs/ai-knowledge/features/audio-pipeline.md`
+  - `docs/ai-knowledge/features/audio-dsp.md` (task-03) and `../../timebase-replay/contracts/pipeline-events.md`
 - [ ] Labelled test sessions available (synthetic generated in Step 2; consenting recordings optional)
 
 ## Scope
@@ -56,12 +57,13 @@ VAD segments are the first "someone is speaking now" signal on the timebase. Ass
 ### In
 - `LevelMeter`, `ClipDetector` (may be part of `LevelMeter`), `NoiseFloorTracker`, `EnergyVad`, settings type
 - Labelled-session evaluation helper in tests: frame-level precision/recall of speech, segment onset/offset errors
-- HUD display of level, floor, clipping and VAD state (via a `Runtime` diagnostics component)
+- HUD display of level, floor, clipping and VAD state (via a `Runtime` diagnostics component registering `HudLines`)
+- `audio/vad_start` / `audio/vad_end` events through `IEventSink`
 
 ### Out
 - Silero VAD or any model (D7, later)
 - Denoising, AGC, presets for loud halls (M3 `noisy-audio`)
-- Wearer own-voice detection (association, `captions-anchoring` task-04; it consumes these levels)
+- Wearer own-voice detection (association, `captions-anchoring` `task-04-association-v1`; it consumes these levels)
 
 ## File Ownership
 
@@ -72,15 +74,18 @@ VAD segments are the first "someone is speaking now" signal on the timebase. Ass
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/EnergyVad.cs` | create | Hysteresis + hangover → segments |
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/AudioAnalysisSettings.cs` | create | All tunables, documented defaults |
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/SpeechSegment.cs` | create | Unless the contract already has one |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Diagnostics/AudioLevelDiagnostics.cs` | create | HUD feed |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Diagnostics/AudioLevelDiagnostics.cs` | create | HUD feed via `HudLines`; wires VAD segments to `IEventSink` |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/LevelAndVadTests.cs` | create | |
-| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Audio/VadReplayTests.cs` | create | Replays labelled sessions |
-| `docs/ai-knowledge/features/audio-pipeline.md` | modify | VAD section |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Audio/VadReplayTests.cs` | create | Replays sessions labelled with the canonical `labels.csv` |
+| `docs/ai-knowledge/features/audio-dsp.md` | modify | Levels and VAD section (created by task-03, which this task depends on) |
 
 ### Do NOT Modify
 
 - Resampler files from task-03 (bug found → `add-defect`)
-- `Assets/SCS/Runtime/Diagnostics/AudioDiagnostics.cs` — task-02 (add a separate component)
+- `SCS-Unity-Project/Assets/SCS/Android/Audio/AudioDiagnostics.cs` — task-02 (add a separate component)
+- `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/SignalGenerators.cs` — task-03 (read only)
+- `docs/ai-knowledge/features/audio-pipeline.md` — tasks 02 and 05
+- The `labels.csv` schema — `timebase-replay` contract; propose changes through `manage-contracts`
 - Replay sources (`timebase-replay`)
 
 ## Implementation Steps
@@ -93,7 +98,7 @@ Explain the three concepts. Propose the frame length, threshold structure (start
 - spectral-entropy/zero-crossing features: more to learn, little gain over energy in a quiet room; Silero is the real upgrade (D7).
 
 ### Step 2: Labelled synthetic sessions
-Use the `timebase-replay` synthetic generator, or a small test helper, to create audio with known speech-like bursts (band-limited noise or tone clusters with speech-like envelopes) over a noise floor at several levels. Include a step change in the noise floor. The labels are exact. Explain why synthetic labels are exact but optimistic.
+Use the `timebase-replay` synthetic generator, or a small test helper, to create audio plus a canonical `labels.csv` with known speech-like bursts (band-limited noise or tone clusters with speech-like envelopes) over a noise floor at several levels. Include a step change in the noise floor. The labels are exact. Explain why synthetic labels are exact but optimistic.
 
 ### Step 3: `LevelMeter` and clipping
 Per-frame RMS and peak in dBFS (guard against log of zero) and the count of samples at or near full scale. Test with known sines: a full-scale sine's RMS is about −3.01 dBFS (that is mathematics, not a measurement); silence gives the defined floor value; clipping counts are exact.
@@ -108,7 +113,7 @@ Build the state machine (silence → maybe-speech → speech → hangover → si
 - no flicker on a sustained burst;
 - the hangover bridges short gaps.
 
-Write the acceptance tolerances into the test as named constants, with the reasoning.
+Write the acceptance tolerances into the test as named constants, with the reasoning. Then wire segments to `IEventSink`: a test with `MemoryEventSink` checks exactly one `audio/vad_start` and one `audio/vad_end` per segment, with `capture_ns` equal to the segment's start/end.
 
 ### Step 6: Replay tests and tuning
 PlayMode test: replay a labelled synthetic session through replay source → resampler → analysis and compare the segments with the labels. If consenting hand-labelled recordings exist, run the same evaluation via a local script or a PlayMode test reading from the gitignored location. That test is skipped when data is absent; use `Assert.Ignore` with a clear message, never a silent pass. Record the results in `status.md` as single-dataset evidence, not general accuracy.
@@ -117,11 +122,11 @@ PlayMode test: replay a labelled synthetic session through replay source → res
 `AudioLevelDiagnostics` shows RMS, floor, clip count and a VAD indicator on the HUD. Owner device check (rung 4): speak, stay silent, clap; the indicator behaves. Owner notes the observations, with no recording needed.
 
 ### Step 8: D7 note and docs
-Add the VAD section to the KB doc and the D7 status line (energy VAD in place; Silero comparison pending, or done if task-06 has run).
+Add the levels and VAD section to `audio-dsp.md` and the D7 status line (energy VAD in place; Silero comparison pending, or done if task-06 has run).
 
 ## Testing
 
-- [ ] EditMode `LevelAndVadTests` (meter math, clipping, floor tracker behaviour, VAD state machine, synthetic precision/recall/onset-offset tolerances) — XML parsed, total > 0 (rung 2)
+- [ ] EditMode `LevelAndVadTests` (meter math, clipping, floor tracker behaviour, VAD state machine, synthetic precision/recall/onset-offset tolerances, `vad_start`/`vad_end` events with correct `capture_ns`) — XML parsed, total > 0 (rung 2)
 - [ ] PlayMode `VadReplayTests` on synthetic labelled sessions (rung 3); optional consenting-recording run, explicitly skipped when absent
 - [ ] Live HUD check on device (rung 4, owner observes)
 - [ ] Test data: synthetic; consenting recordings only, outside git
@@ -130,7 +135,7 @@ Add the VAD section to the KB doc and the D7 status line (energy VAD in place; S
 
 ## Documentation / KB Updates
 
-- [ ] VAD and levels section in `docs/ai-knowledge/features/audio-pipeline.md`: tunables, label sidecar format, how to evaluate; run `check-kb-index`
+- [ ] Levels and VAD section in `docs/ai-knowledge/features/audio-dsp.md`: tunables, how speech labels derive from the canonical `labels.csv`, how to evaluate, events emitted; run `check-kb-index`
 
 ## Owner Review Checklist
 
@@ -162,3 +167,7 @@ Add the VAD section to the KB doc and the D7 status line (energy VAD in place; S
 - **Decision needed**: acceptance tolerances (Step 5), set with the owner before tuning.
 - Open: frame length shared with the ASR engine's chunking? Provisional: independent; association uses timestamps, not frame alignment.
 - Risk: the wearer's own voice is much louder than the visible speaker and will dominate the floor and segments. Mitigation: out of scope here; levels are exposed so association can use them.
+
+## Conflict Avoidance Notes
+
+- Flat plan (ROADMAP section 3, convention 10): this task extends `audio-dsp.md` created by task-03, which it depends on. It does not touch `audio-pipeline.md` (tasks 02 and 05) or task-02's diagnostics, so it can run in parallel with tasks 01–02.

@@ -12,17 +12,18 @@
 
 ## Objective
 
-Make the SCS APK buildable with one command (dev and release profiles) from an Editor build script. Add an Editor script that generates the Bootstrap scene with a minimal XR rig, and add `tools/device/` scripts that deploy over wireless adb and collect device information read-only.
+Make the SCS APK buildable with one command (dev and release profiles) from an Editor build script. Add the single, extensible Editor builder that generates the Bootstrap scene with a minimal XR rig, a check that the project still compiles without the XREAL SDK, and `tools/device/` scripts that deploy over wireless adb and collect device information read-only.
 
 ## Why it matters
 
-Every device rung (4) from now on starts with "build it, put it on the phone". Scripting that loop makes builds reproducible, keeps Unity settings changes out of hand-edited YAML (constraint 7), and turns installs into an explicit, owner-confirmed step (constraint 12). The Bootstrap scene is the first SCS scene; later plans add their components to it through the same builder.
+Every device rung (4) from now on starts with "build it, put it on the phone". Scripting that loop makes builds reproducible, keeps Unity settings changes out of hand-edited YAML (constraint 7), and turns installs into an explicit, owner-confirmed step (constraint 12). The Bootstrap scene is the first SCS scene; later plans add their components to it through the same builder, by registering scene contributors (ROADMAP section 3, convention 7), never by patching the saved scene.
 
 ## Concepts you will learn
 
 - **Unity's Android build pipeline**: Unity compiles C# to IL, and IL2CPP converts it to C++ that the NDK compiles to `libil2cpp.so` for ARM64. Unity then generates a Gradle project (`unityLibrary` + `launcher`) that the Android Gradle Plugin (AGP 9.1.1 / Gradle 9.3.1 here) builds into an APK, merging manifests and `.androidlib`/AAR plug-ins. Links: [Build for Android](https://docs.unity3d.com/6000.0/Documentation/Manual/android-BuildProcess.html), [IL2CPP](https://docs.unity3d.com/6000.0/Documentation/Manual/scripting-backends-il2cpp.html).
 - **`-executeMethod` and `BuildPipeline.BuildPlayer`**: batchmode can call any static Editor method, so builds become code you can review. `BuildPlayerOptions` holds the scenes, target, output path and options such as `Development`. Links: [BuildPipeline.BuildPlayer](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/BuildPipeline.BuildPlayer.html), [command-line arguments](https://docs.unity3d.com/6000.0/Documentation/Manual/EditorCommandLineArguments.html).
-- **Scenes built by code**: `EditorSceneManager.NewScene` plus `GameObject`/`AddComponent` calls create a scene reproducibly, and re-running the builder regenerates it, instead of editing `.unity` YAML. Link: [EditorSceneManager.NewScene](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/SceneManagement.EditorSceneManager.NewScene.html).
+- **Scenes built by code**: `EditorSceneManager.NewScene` plus `GameObject`/`AddComponent` calls create a scene reproducibly, and re-running the builder regenerates it, instead of editing `.unity` YAML. An extension point (a small interface that other Editor code implements, discovered with `TypeCache`) lets later blocks add objects without editing the builder itself. Links: [EditorSceneManager.NewScene](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/SceneManagement.EditorSceneManager.NewScene.html), [TypeCache](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/TypeCache.html).
+- **Conditional compilation without the vendor SDK**: `SCS.XREAL` compiles only when `com.xreal.xr` is present (`versionDefines` → `SCS_XREAL`, `defineConstraints`). A clone without the SDK must still compile (AGENTS.md constraint 8), and the only reliable proof is compiling such a clone. Link: [Assembly definition: version defines and define constraints](https://docs.unity3d.com/6000.0/Documentation/Manual/assembly-definition-includes.html).
 - **XR Origin and tracked pose**: an `XROrigin` (XR Core Utils) defines the tracking space; the camera under it is moved by a tracked-pose driver from head pose. You move the origin, never the tracked camera (SCS-Unity-Project/AGENTS.md). Links: [XR Origin](https://docs.unity3d.com/Packages/com.unity.xr.core-utils@2.6/manual/xr-origin.html), [XR Legacy Input Helpers](https://docs.unity3d.com/Packages/com.unity.xr.legacyinputhelpers@2.1/manual/index.html).
 - **Manifest merging and `aapt2`**: the final `AndroidManifest.xml` is merged from Unity's generated manifest, XREAL's AARs and our `.androidlib`. `aapt2 dump permissions` / `dump xmltree` show what really shipped. Links: [Manage manifest files (merging)](https://developer.android.com/build/manage-manifests), [aapt2](https://developer.android.com/tools/aapt2), [Unity Android manifest](https://docs.unity3d.com/6000.0/Documentation/Manual/android-manifest.html).
 - **Wireless adb**: pairing, mDNS discovery and `adb install`; the glasses occupy the phone's only USB-C port, so all device work goes over Wi-Fi. Links: [adb](https://developer.android.com/tools/adb), repo doc `docs/ai-knowledge/development/device-debugging.md`.
@@ -36,6 +37,9 @@ Every device rung (4) from now on starts with "build it, put it on the phone". S
   - A clean IL2CPP + Gradle build took minutes; warm rebuilds were much faster. These are single observations, not targets.
   - The XR project validator warned about **Run In Background** (head-locked rendering when focus is lost). Fixing it is a `ProjectSettings` change, so do it in `ProjectSettingsSetup` and call it out.
   - XREAL's merged manifest adds INTERNET, FOREGROUND_SERVICE and HIGH_SAMPLING_RATE_SENSORS. INTERNET is acceptable under the amended constraint 1 (D2).
+- Assembly names to reference (confirmed 2026-12-24 from the package asmdefs in the local package cache): `Unity.XR.CoreUtils` (XR Core Utils runtime) and `UnityEngine.SpatialTracking` (the `TrackedPoseDriver` assembly inside `com.unity.xr.legacyinputhelpers`; it is an assembly name as well as a namespace). Re-confirm from the asmdef `name` fields at execution; asmdef references use assembly names, never namespaces.
+- Assembly reference direction (ROADMAP section 2): `SCS.Editor` may reference everything, so the builder can add components from any SCS assembly. Runtime assemblies never reference `SCS.Editor`.
+- Licenses before dependencies (ROADMAP section 3, convention 9; AGENTS.md constraint 4): this block owns `RESEARCH.md` in phase 1 and records, **before** adding them, both `com.unity.xr.legacyinputhelpers` 2.1.12 (declared here) and the TextMeshPro Essential Resources font (imported by phase-2/task-04-logging-and-session-info, which cannot edit `RESEARCH.md` because phase-2/task-03-first-device-run owns it in phase 2).
 - Output: `artifacts/builds/scs-dev.apk` and `artifacts/builds/scs-release.apk` (`artifacts/` is gitignored). A release build here is unsigned or debug-signed; real signing is `release-licensing`.
 - Device rules: read-only adb is fine; `install` needs the owner's OK; never `tcpip`/`usb` (AGENTS.md constraint 12). mDNS recovery with `dns-sd` is in the device-debugging KB.
 
@@ -50,7 +54,9 @@ Every device rung (4) from now on starts with "build it, put it on the phone". S
 
 **In**:
 - Build entry points (dev: Development Build + script debugging; release: neither).
-- Bootstrap scene builder and the generated scene; added to build settings.
+- Bootstrap scene builder with its contributor extension point, and the generated scene; added to build settings.
+- The "compiles without the XREAL SDK" check (`tools/unity/check-no-sdk-compile.sh`).
+- `RESEARCH.md` license rows for `com.unity.xr.legacyinputhelpers` and the TMP Essential Resources font, recorded before either is added.
 - `tools/unity/build.sh`, `tools/device/deploy.sh`, `tools/device/device-info.sh` and `tools/device/logcat.sh`.
 - `aapt2` permission and manifest dumps of both APKs.
 - New KB doc.
@@ -64,11 +70,15 @@ Every device rung (4) from now on starts with "build it, put it on the phone". S
 
 ## File Ownership
 
+Paths in this table are repo-relative. Short paths starting with `Assets/`, `Packages/` or `ProjectSettings/` (in Do NOT Modify and the steps) are relative to `SCS-Unity-Project/`.
+
 | File | Action | Notes |
 |------|--------|-------|
 | `SCS-Unity-Project/Assets/SCS/Editor/Build/ScsBuild.cs` | create | `BuildDevelopment()`, `BuildRelease()`; applies settings, validates scenes, writes a build report summary |
-| `SCS-Unity-Project/Assets/SCS/Editor/Build/BootstrapSceneBuilder.cs` | create | Menu **SCS > Rebuild Bootstrap Scene** + `-executeMethod` |
-| `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef` | modify | Reference `Unity.XR.CoreUtils`, `UnityEngine.SpatialTracking` (legacy input helpers) |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/BootstrapSceneBuilder.cs` | create | Menu **SCS > Rebuild Bootstrap Scene** + `-executeMethod`; builds the rig, then runs every registered contributor in `Order` |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/IBootstrapSceneContributor.cs` | create | Extension point: `int Order { get; }`, `void Contribute(BootstrapSceneContext context)` (the context exposes the scene, the `XROrigin`, the camera and an `SCS` root object). Found with `TypeCache.GetTypesDerivedFrom<IBootstrapSceneContributor>()` |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/BootstrapSceneContext.cs` | create | Handles passed to contributors |
+| `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef` | modify | Reference `Unity.XR.CoreUtils`, `UnityEngine.SpatialTracking` (assembly names confirmed from the package asmdefs) |
 | `SCS-Unity-Project/Assets/SCS/Editor/ProjectSettingsSetup.cs` | modify (only if needed) | Run In Background, if the XR validator requires it; called out in the report |
 | `SCS-Unity-Project/Assets/Scenes/Bootstrap.unity` (+ folder) | create (generated) | Never hand-edited |
 | `SCS-Unity-Project/ProjectSettings/EditorBuildSettings.asset` | modify (generated) | Bootstrap as scene 0; called out |
@@ -76,14 +86,16 @@ Every device rung (4) from now on starts with "build it, put it on the phone". S
 | `tools/unity/build.sh` | create | `build.sh dev|release`; lock-file check; parses the log for `error CS` and the build result |
 | `tools/device/deploy.sh` | create | Picks the single connected device (or `-s`), shows APK + device, asks `y/N` before `adb install -r`; never `tcpip`/`usb` |
 | `tools/device/device-info.sh` | create | Read-only: model, fingerprint, Android/SDK level, Control Glasses `versionName` (dumpsys package), SCS `versionName`/`versionCode`, `ip -4 addr show eth0` |
-| `tools/device/logcat.sh` | create | Filtered live/dump view: `SCS.NetBind`, `Unity`, `AndroidRuntime:E`, XREAL tags |
+| `tools/device/logcat.sh` | create | Filtered live/dump view: `SCS.NetBind`, `Unity`, `AndroidRuntime:E`, XREAL tags; `-d` dumps, extra tags as arguments |
+| `tools/unity/check-no-sdk-compile.sh` | create | Copies the project (without `Library/` and without `Packages/com.xreal.xr/`) to a temporary directory outside the repo, runs a batchmode import/compile with `-buildTarget Android`, fails on `error CS`, deletes the copy |
+| `RESEARCH.md` | modify | Stack-table rows: `com.unity.xr.legacyinputhelpers` 2.1.12 and the TMP Essential Resources font (name, version, license, source, check date, GPL-3.0 note), recorded before either is added |
 | `docs/ai-knowledge/development/build-and-deploy.md` | create | New KB doc |
 | `docs/ai-knowledge/README.md` | modify | Index row for the new doc (+ date refresh for headless-verification) |
 | `.meta` files for new assets/folders | create (by import) | Constraint 6 |
 
 ### Do NOT Modify
 
-- `Assets/SCS/Core/**`, `Assets/SCS/Runtime/**`, `Assets/SCS/Tests/**`, `tools/unity/run-tests.sh`, `tools/unity/unity-env.sh`, `docs/ai-knowledge/development/headless-verification.md`: owned by phase-1/task-01-test-infrastructure. If task-01's `unity-env.sh` is already merged, source it; otherwise keep the helper logic local and note the follow-up
+- `Assets/SCS/Core/**`, `Assets/SCS/Runtime/**`, `Assets/SCS/Tests/**`, `SCS-Unity-Project/AGENTS.md`, `tools/unity/run-tests.sh`, `tools/unity/unity-env.sh`, `docs/ai-knowledge/development/headless-verification.md`: owned by phase-1/task-01-test-infrastructure. If task-01's `unity-env.sh` is already merged, source it; otherwise keep the helper logic local and note the follow-up
 - `Assets/SCS/XREAL/**` and `Assets/Plugins/Android/**`: shared, read-only here (task-03 verifies them)
 - `ProjectVersion.txt`
 
@@ -93,10 +105,10 @@ Every device rung (4) from now on starts with "build it, put it on the phone". S
 Walk through C# → IL2CPP → NDK → Gradle/AGP → merged manifest → APK. Show where SCS's `.androidlib` and the Gradle properties template enter, and why `-executeMethod` builds beat GUI clicks (reproducibility, review). No code yet.
 
 ### Step 2: Bootstrap scene builder
-Write `BootstrapSceneBuilder`: a new empty scene containing `XROrigin` (tracking origin mode as the XREAL loader expects; read XREAL's Getting Started and the SDK's own rig prefab for settings — read, never copy), `Camera Offset`, and `Main Camera` (MainCamera tag, near clip suitable for close text, `TrackedPoseDriver` Center Eye, solid black clear for passthrough optics), plus a small world-locked reference cube about 1 m ahead for the 6DoF check in task-03. Save it to `Assets/Scenes/Bootstrap.unity` and set it as build scene 0. Explain each object. Show the code; run it once in batchmode, then let the import create the `.meta` files. Rejected: XREAL's `XR Interaction Setup` prefab (pulls XRI and samples); hand-editing YAML (constraint 7).
+Write `IBootstrapSceneContributor`, `BootstrapSceneContext` and `BootstrapSceneBuilder`: a new empty scene containing `XROrigin` (tracking origin mode as the XREAL loader expects; read XREAL's Getting Started and the SDK's own rig prefab for settings — read, never copy), `Camera Offset`, and `Main Camera` (MainCamera tag, near clip suitable for close text, `TrackedPoseDriver` Center Eye, solid black clear for passthrough optics), plus a small world-locked reference cube about 1 m ahead for the 6DoF check in task-03. After the rig and an empty `SCS` root exist, the builder runs every contributor (none yet; phase-2/task-04 adds the first) sorted by `Order`. Save to `Assets/Scenes/Bootstrap.unity` and set it as build scene 0. Explain each object and why later blocks add contributors instead of editing this file (one builder, no patched scenes, fewer same-file edits across plans). Show the code; run it once in batchmode, then let the import create the `.meta` files. Rejected: XREAL's `XR Interaction Setup` prefab (pulls XRI and samples); hand-editing YAML (constraint 7); a scene-patching script per feature (drifts from the builder and is lost on regeneration).
 
-### Step 3: Declare the legacy input helpers package
-Add `com.unity.xr.legacyinputhelpers` at the locked 2.1.12 to `manifest.json`. Explain transitive vs direct dependencies, and why pinning the already-locked version is not an upgrade. Record the license in the PR description (and in RESEARCH's stack table if the owner wants it tracked there).
+### Step 3: Record licenses, then declare the legacy input helpers package
+First, re-check the current facts and add the `RESEARCH.md` stack-table rows (mandatory, AGENTS.md constraint 4): `com.unity.xr.legacyinputhelpers` 2.1.12 (license from the package's `LICENSE.md`; Unity Companion License expected) and the TMP Essential Resources font (font name and license from the license file shipped with the TMP essentials in `com.unity.ugui` 2.0.0; SIL OFL 1.1 expected for LiberationSans), each with source, check date and a GPL-3.0 note (proprietary Unity components fall under the linking-exception decision D13). Then add `com.unity.xr.legacyinputhelpers` at the locked 2.1.12 to `manifest.json`. Explain transitive vs direct dependencies, and why pinning the already-locked version is not an upgrade.
 
 ### Step 4: Build entry points
 Write `ScsBuild`, a shared `Build(profile)`:
@@ -118,7 +130,10 @@ Explain profiles and why release builds have no debugging. Run the core-utils pr
 
 Explain the safety rules each script encodes. Never run `install` without the owner's OK.
 
-### Step 7: Build both profiles and inspect the APKs
+### Step 7: Compiles without the XREAL SDK
+Write `tools/unity/check-no-sdk-compile.sh` and run it. Explain why the copy lives outside the repo (no stray `Library/`, nothing to commit) and what a pass proves: `SCS_XREAL` is undefined, `SCS.XREAL`/`SCS.XREAL.Editor` drop out, and nothing else references them unconditionally. A missing-script warning for `XREALSettings.asset` is expected and is not an error. Record the result (rung 1). Later blocks that add references to XREAL code re-run it.
+
+### Step 8: Build both profiles and inspect the APKs
 Run `build.sh dev` and `build.sh release`. Run `aapt2 dump permissions` and `aapt2 dump xmltree --file AndroidManifest.xml` on each, and confirm:
 - the `io.github.enscrypted.scs.xreal.GlassesNetworkBinder` provider has `initOrder` 1000, above XREAL's providers;
 - `debuggable` is true only for dev;
@@ -129,7 +144,9 @@ Record the outputs (text) in the KB doc and in `status.md` Artifacts. Install on
 ## Testing
 
 - [ ] `build.sh dev` and `build.sh release` exit 0; logs have no `error CS` → "Build is scripted and reproducible"
-- [ ] Re-running the scene builder produces no diff in `Bootstrap.unity` (idempotent)
+- [ ] Re-running the scene builder produces no diff in `Bootstrap.unity` (idempotent); a throwaway test contributor (not committed) shows up in the regenerated scene, proving the extension point
+- [ ] `check-no-sdk-compile.sh` passes (no `error CS` in the SDK-less copy) → "Clone without the XREAL SDK compiles"
+- [ ] `RESEARCH.md` rows for `legacyinputhelpers` and the TMP font exist in the same commit as (or before) the manifest change
 - [ ] `aapt2` dumps recorded: permissions, provider order, debuggable flag
 - [ ] `device-info.sh` runs read-only against the connected phone (if available) and prints the fields
 - [ ] `run-tests.sh EditMode` (if task-01 is merged) still passes; otherwise the import log is clean
@@ -144,7 +161,8 @@ Record the outputs (text) in the KB doc and in `status.md` Artifacts. Install on
 
 ## Owner Review Checklist
 
-- [ ] The scene is produced only by `BootstrapSceneBuilder`, and re-running it is idempotent
+- [ ] The scene is produced only by `BootstrapSceneBuilder`, re-running it is idempotent, and later blocks extend it through `IBootstrapSceneContributor`
+- [ ] The SDK-less compile check passed, and the license rows were recorded before the package was declared
 - [ ] The dev and release profiles differ exactly in debugging flags
 - [ ] `deploy.sh` cannot install without a confirmation and never uses `tcpip`/`usb`
 - [ ] The merged manifest shows our provider before XREAL's
@@ -153,12 +171,15 @@ Record the outputs (text) in the KB doc and in `status.md` Artifacts. Install on
   - What does IL2CPP do, and why does XREAL require it with ARM64?
   - Where does the final manifest come from, and how do you prove what permissions shipped?
   - Why move the XR Origin rather than the camera?
+  - How does a later block add an object to the Bootstrap scene without editing the builder?
+  - What does the SDK-less compile check prove, and why can't the normal build prove it?
   - What is the difference between a Development Build and a release build here?
 
 ## Completion Criteria
 
 - [ ] Both APKs build headlessly with clean logs; sizes, hashes and `aapt2` outputs recorded
-- [ ] Bootstrap scene generated by code and listed as build scene 0
+- [ ] Bootstrap scene generated by code (with the contributor extension point) and listed as build scene 0
+- [ ] SDK-less compile check passes; `RESEARCH.md` license rows recorded
 - [ ] Device scripts exist and enforce the safety rules
 - [ ] KB doc and index updated
 - [ ] Changes committed on `task/foundations/phase-1/task-02-build-and-deploy` (after the owner's review)
@@ -173,4 +194,4 @@ Record the outputs (text) in the KB doc and in `status.md` Artifacts. Install on
 - Risk: the release profile pulls in Development-only XREAL behavior or fails the XREAL validator. Mitigation: run the validators for both profiles.
 - Risk: two adb binaries fight (DEV_SETUP section 7). Mitigation: the scripts print `adb version` and the path they use.
 - Open: does the XREAL loader require a specific `XROrigin` tracking origin mode? Provisional: follow the SDK's own rig settings (read only); verified on device in task-03.
-- Decision needed from the owner: declaring `legacyinputhelpers` explicitly (recommended) vs adding Input System now.
+- Decision needed from the owner: declaring `legacyinputhelpers` explicitly (recommended) vs adding Input System now (whichever is chosen, its license row goes into `RESEARCH.md` first).

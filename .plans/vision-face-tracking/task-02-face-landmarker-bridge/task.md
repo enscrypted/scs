@@ -8,9 +8,9 @@
 **Issue**: none
 **Milestone**: [M1 one speaker, quiet room](../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 4 (device build installs, launches from Control Glasses, face results in logcat and HUD, no Unity errors)
-**Revisit before executing**: ⚠ task-01 result (chosen preprocessing path, model-input size, direct-buffer handoff); `timebase-replay` task-05 (frame source threading); whether the ASR plans have already added native libraries (`libc++_shared.so` packaging)
+**Revisit before executing**: ⚠ task-01 result (chosen preprocessing path, model-input size, RGBA handoff); `timebase-replay` `phase-3/task-05-xreal-device-sources` (frame source threading); whether `asr-integration` has merged (it may already have created the shared model-fetch tool and `ModelProvisioner`, and added a second native library, which changes the `libc++_shared.so` packaging work)
 
-What may change: model input size; running mode; whether the GPU delegate is used; packaging options if another plugin already ships `libc++_shared.so`.
+What may change: model input size; running mode; whether the GPU delegate is used; packaging options if another plugin already ships `libc++_shared.so`; whether this task creates or only extends the model-fetch tool (ROADMAP section 3, convention 6).
 
 ## Objective
 
@@ -37,9 +37,13 @@ Every later vision step (tracking, visual activity, anchoring) and the M1 "capti
 - Contract: `.plans/vision-face-tracking/contracts/face-observations.md` (draft; this task resolves its open questions 1–3 and freezes it with `manage-contracts`).
 - Preprocessing from task-01 (`FramePreprocessor`, `ModelInputFrame`, direct-buffer helper, chosen path).
 - Library facts (verified 2026-12-24): `com.google.mediapipe:tasks-vision:1.5.0` on Google Maven; its POM depends on `tasks-core` 1.5.0, `guava` 27.0.1-android, `androidx.annotation` 1.1.0 and `litertlm-android` 0.18.0. MediaPipe code is Apache-2.0 ([LICENSE](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE)); the Face Landmarker model file is distributed as `face_landmarker.task` (Apache-2.0 per RESEARCH.md; re-check the model card and license at execution). Research digest (third-party/vendor): blendshapes run on the CPU even with the GPU delegate and are off by default; the model card lists surveillance and identification as out of scope.
-- Existing pattern: `Assets/Plugins/Android/ScsGlassesNet.androidlib/` (own manifest, own `build.gradle`, no custom main manifest — keep it that way; SCS-Unity-Project/AGENTS.md).
-- XREAL Eye capture must be running (`timebase-replay` XREAL frame source). CAMERA permission is handled by `foundations` task-05.
-- Licensing rule: AGENTS.md constraint 4 — record license and GPL-3.0 compatibility in RESEARCH.md **before** adding the dependency; model weights are never committed (fetch script + gitignore).
+- Existing pattern: `SCS-Unity-Project/Assets/Plugins/Android/ScsGlassesNet.androidlib/` (own manifest, own `build.gradle`, no custom main manifest — keep it that way; SCS-Unity-Project/AGENTS.md).
+- XREAL Eye capture must be running (`timebase-replay` `phase-3/task-05-xreal-device-sources`). CAMERA permission is handled by `foundations` `phase-3/task-05-permissions-and-lifecycle`.
+- Assembly direction (ROADMAP section 2): `SCS.Android` (the bridge) references `SCS.Core` only; `FaceDetectionDriver` lives in `SCS.Runtime`, the composition root, which wires the frame source, the preprocessor and the bridge. Debug text lines go through the `HudLines` registry in `SCS.Core` (`foundations` `phase-2/task-04-logging-and-session-info`).
+- Pipeline events: emit through `IEventSink` (`SCS.Core`, from `timebase-replay` `phase-4/task-08-pipeline-event-log`), event type `vision/frame` as listed in `.plans/timebase-replay/contracts/pipeline-events.md` (or its merged KB doc).
+- Model provisioning follows ROADMAP section 3, convention 6: one fetch tool `tools/models/fetch-models.sh` with `tools/models/models.manifest.json`, plus a runtime `ModelProvisioner`. If `asr-integration` `phase-1/task-02-model-provisioning` has merged, add the Face Landmarker entry to its manifest and reuse its provisioner; otherwise create them here to that task's specification (same file names and stamp scheme) so `asr-integration` later extends them.
+- Native packaging follows convention 11: exactly one `libc++_shared.so`; whether `packaging` rules in an `.androidlib` `build.gradle` reach the app's native-library merge is unverified, so this task checks the built APK.
+- Licensing rule (mandatory): AGENTS.md constraint 4 and ROADMAP convention 9 — record name, version, license, source URL, check date and GPL-3.0 compatibility in RESEARCH.md **before** the Gradle dependency or the model file is added; model weights are never committed (fetch tool + gitignore).
 - Execution gates: [ROADMAP section 7](../../ROADMAP.md#7-how-blocks-are-executed-learning-mode). Risk areas: native interop, camera capture, licensing — both reviews plus a re-review.
 
 ## Before You Start
@@ -55,37 +59,42 @@ Every later vision step (tracking, visual activity, anchoring) and the M1 "capti
 
 ## Scope
 
-**In**: model fetch script; `ScsVision.androidlib` (Gradle dependency on tasks-vision, Java `FaceLandmarkerRunner` with a single worker thread, latest-frame-wins slot, result queue); C# interface + Editor stub + Android implementation; conversion of results to contract types in original-frame coordinates; HUD face box for the owner; device measurements for CPU and GPU delegates; contract freeze; decision D8.
+**In**: Face Landmarker entry in the shared model-fetch tool (created here if absent); `ScsVision.androidlib` (Gradle dependency on tasks-vision, Java `FaceLandmarkerRunner` with a single worker thread, latest-frame-wins slot, result queue); C# interface + Editor stub + Android implementation; conversion of results to contract types in original-frame coordinates; `vision/frame` pipeline events; HUD face box for the owner; device measurements for CPU and GPU delegates; contract freeze; decision D8.
 **Out**: tracking (task-04), activity (task-05), anchoring (`captions-anchoring`); multi-face tuning (M2); NPU delegates (NPU track); recording observations into sessions (later; task-03 covers replay).
 
 ## File Ownership
 
 | File | Action | Notes |
 |------|--------|-------|
-| `tools/vision/fetch_models.sh` | create | Downloads `face_landmarker.task` to a gitignored location, verifies SHA-256 recorded in the script, copies into `Assets/StreamingAssets/Models/` (already gitignored) |
-| `Assets/Plugins/Android/ScsVision.androidlib/build.gradle` | create | `implementation 'com.google.mediapipe:tasks-vision:<version checked at execution>'`; packaging options for `libc++_shared.so` if needed |
-| `Assets/Plugins/Android/ScsVision.androidlib/src/main/AndroidManifest.xml` | create | No permissions needed beyond what the app has |
-| `Assets/Plugins/Android/ScsVision.androidlib/src/main/java/io/github/enscrypted/scs/vision/FaceLandmarkerRunner.java` | create | Worker thread, model lifecycle, result queue |
-| `Assets/Plugins/Android/ScsVision.androidlib/src/main/java/io/github/enscrypted/scs/vision/FaceResultBuffer.java` | create | Flat, allocation-light result encoding polled by C# |
-| `Assets/SCS/Core/Vision/FaceObservation.cs` | create | Contract types (engine-free) |
-| `Assets/SCS/Core/Vision/LandmarkSubset.cs` | create | Fixed SCS name ↔ MediaPipe index table (single source for Java constants and the Python annotator) |
-| `Assets/SCS/Android/Vision/IFaceLandmarker.cs` | create | Interface |
-| `Assets/SCS/Android/Vision/AndroidFaceLandmarker.cs` | create | `#if UNITY_ANDROID && !UNITY_EDITOR` implementation |
-| `Assets/SCS/Android/Vision/EditorFaceLandmarkerStub.cs` | create | Editor stub (returns nothing, logs once) |
-| `Assets/SCS/Runtime/Vision/FaceDetectionDriver.cs` | create | Main-thread component: feeds preprocessed frames, drains results, publishes observations |
-| `Assets/SCS/Runtime/Vision/FaceDebugOverlay.cs` | create | Dev-build HUD box for the owner's visual check |
-| `Assets/SCS/Tests/EditMode/Vision/FaceObservationParseTests.cs` | create | Contract JSON round-trip, coordinate un-scaling |
-| `Assets/link.xml` or `[Preserve]` | modify/create | JNI-reached types preserved (constraint 10) |
-| `.gitignore` | modify | Add the model download cache path if outside existing ignores |
+| `tools/models/models.manifest.json` | create or modify | Face Landmarker entry: `id`, `kind` `model`, `version`, files (URL, SHA-256, size), `license_id`, `license_url` (same schema as `asr-integration` `phase-1/task-02-model-provisioning`; convention 6) |
+| `tools/models/fetch-models.sh` | create or modify | Create only if `asr-integration` has not: download to a gitignored cache, verify SHA-256, install into `SCS-Unity-Project/Assets/StreamingAssets/Models/{model-id}/` (already gitignored) with a stamp |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Models/ModelProvisioner.cs` | create or modify | Create only if absent: first-run copy StreamingAssets → `persistentDataPath/models/{model-id}/` with a stamp check (spec from `asr-integration` `phase-1/task-02-model-provisioning`); otherwise reuse unchanged |
+| `SCS-Unity-Project/Assets/SCS/Core/Models/ModelStamp.cs` + `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Models/ModelStampTests.cs` | create (only if absent) | Engine-free stamp parsing, as specified there |
+| `SCS-Unity-Project/Assets/Plugins/Android/ScsVision.androidlib/build.gradle` | create | `implementation 'com.google.mediapipe:tasks-vision:<version checked at execution>'`; packaging options for `libc++_shared.so` only if step 5 shows they take effect (convention 11) |
+| `SCS-Unity-Project/Assets/Plugins/Android/ScsVision.androidlib/src/main/AndroidManifest.xml` | create | No permissions needed beyond what the app has |
+| `SCS-Unity-Project/Assets/Plugins/Android/ScsVision.androidlib/src/main/java/io/github/enscrypted/scs/vision/FaceLandmarkerRunner.java` | create | Worker thread, model lifecycle, result queue |
+| `SCS-Unity-Project/Assets/Plugins/Android/ScsVision.androidlib/src/main/java/io/github/enscrypted/scs/vision/FaceResultBuffer.java` | create | Flat, allocation-light result encoding polled by C# |
+| `SCS-Unity-Project/Assets/SCS/Core/Vision/FaceObservation.cs` | create | Contract types (engine-free) |
+| `SCS-Unity-Project/Assets/SCS/Core/Vision/LandmarkSubset.cs` | create | Fixed SCS name ↔ MediaPipe index table (single source for Java constants and the Python annotator) |
+| `SCS-Unity-Project/Assets/SCS/Android/Vision/IFaceLandmarker.cs` | create | Interface |
+| `SCS-Unity-Project/Assets/SCS/Android/Vision/AndroidFaceLandmarker.cs` | create | `#if UNITY_ANDROID && !UNITY_EDITOR` implementation |
+| `SCS-Unity-Project/Assets/SCS/Android/Vision/EditorFaceLandmarkerStub.cs` | create | Editor stub (returns nothing, logs once) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/FaceDetectionDriver.cs` | create | Main-thread component: feeds preprocessed frames, drains results, publishes observations, emits `vision/frame` events through `IEventSink`, registers HUD lines (result rate, latency) with `HudLines` |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/FaceDebugOverlay.cs` | create | Dev-build face-box overlay for the owner's visual check; tasks 04 and 05 extend it along the dependency chain (Conflict Avoidance Notes) |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/FaceObservationParseTests.cs` | create | Contract JSON round-trip (snake_case, integer ns), coordinate un-scaling |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/FaceFrameEventTests.cs` | create | Driver logic emits one `vision/frame` event per processed result with the source `capture_ns`, via `MemoryEventSink` |
+| `SCS-Unity-Project/Assets/link.xml` or `[Preserve]` | modify/create | JNI-reached types preserved (constraint 10) |
+| `.gitignore` | modify | Add the model download cache path if outside existing ignores (only if this task creates the fetch tool) |
+| `RESEARCH.md` | modify | Stack-table rows for tasks-vision and the model, written before the dependency is added (task-03 later adds the Python package row: chain, see Conflict Avoidance Notes) |
 | `docs/measurements/vision-landmarker-{YYYY-MM-DD}.md` | create | Device measurement record |
 | `.plans/vision-face-tracking/contracts/face-observations.md` | modify | Resolve open questions, freeze via `manage-contracts` |
 
 ### Do NOT Modify
 
-- `Assets/Plugins/Android/ScsGlassesNet.androidlib/` — its `initOrder` and binding rules must stay as they are
-- `Assets/Plugins/Android/gradleTemplate.properties` — only if a packaging fix truly needs it, and then ask the owner first
+- `SCS-Unity-Project/Assets/Plugins/Android/ScsGlassesNet.androidlib/` — its `initOrder` and binding rules must stay as they are
+- `SCS-Unity-Project/Assets/Plugins/Android/gradleTemplate.properties` — only if a packaging fix truly needs it, and then ask the owner first
 - task-01 files except to fix a bug found here (record as an adaptation)
-- `ProjectSettings/*` without calling it out
+- `SCS-Unity-Project/ProjectSettings/*` without calling it out
 
 ## Implementation Steps
 
@@ -93,26 +102,26 @@ Every later vision step (tracking, visual activity, anchoring) and the M1 "capti
 Explain the model pipeline (detector → mesh → blendshapes) and the two running modes. Re-check versions and licenses; draft the RESEARCH.md rows for the owner's approval. Resolve the contract's open questions from the current docs: the exact landmark subset with MediaPipe indices (lips inner/outer, mouth corners, eye outer corners, nose tip), how presence is obtained, whether the transformation matrix (head yaw) is enabled. Rejected alternatives to state: ML Kit Face Detection (proprietary, usage metrics — conflicts with offline/privacy); the homuler Unity MediaPipe plugin (heavy Bazel/Docker build burden per the research digest); running a model in Unity Sentis (no NPU, Editor-only mocks are detection-only).
 
 ### Step 2: Model provisioning
-Write `tools/vision/fetch_models.sh` (download, SHA-256 check, copy to `Assets/StreamingAssets/Models/`). Explain why weights are never committed (constraint 4/11) and how the app loads the model from StreamingAssets (copy to `persistentDataPath` if MediaPipe needs a file path, or load from an asset buffer — choose from the docs and explain).
+Add the Face Landmarker entry to `tools/models/models.manifest.json` and run `tools/models/fetch-models.sh` (creating the manifest, the script, `ModelProvisioner` and `ModelStamp` first, to the `asr-integration` `phase-1/task-02-model-provisioning` spec, only if that plan has not merged yet). Explain why weights are never committed (constraint 4/11) and how the app loads the model: on Android, StreamingAssets live inside the APK, so either `ModelProvisioner` copies the file to `persistentDataPath` and MediaPipe gets a file path, or MediaPipe loads it from an asset buffer — choose from the docs and explain.
 
 ### Step 3: Java runner with backpressure
 Create the `.androidlib` and `FaceLandmarkerRunner`: create the landmarker (CPU delegate first), one worker thread, a single "next frame" slot that newer frames overwrite (latest wins), conversion of the direct buffer into the MediaPipe image type, and a result buffer carrying `frame_capture_ns`, `frame_index`, `result_ns` (SCS clock read on result) and the compact face data. Show the threading diagram. Rejected: LIVE_STREAM listener calling straight into C# (callback threading + IL2CPP closure limits); per-face Java objects polled one by one (many JNI calls).
 
 ### Step 4: C# bridge and driver
-Implement the interface, Editor stub and Android implementation; `FaceDetectionDriver` submits frames from the frame source (after task-01 preprocessing) and drains results each frame into contract types with coordinates un-scaled to the original frame. No allocations in `Update` (reuse arrays; parse into pooled observation objects). EditMode tests cover parsing and un-scaling with synthetic result buffers.
+Implement the interface, Editor stub and Android implementation; `FaceDetectionDriver` submits frames from the frame source (after task-01 preprocessing) and drains results each frame into contract types with coordinates un-scaled to the original frame. No allocations in `Update` (reuse arrays; parse into pooled observation objects). For every drained result it emits one `vision/frame` event through `IEventSink` (`capture_ns` = source frame capture time, data `faces` count and `processing_ns`), and registers HUD lines (result rate, last latency) with `HudLines`. EditMode tests cover parsing and un-scaling with synthetic result buffers, and `FaceFrameEventTests` checks the events with `MemoryEventSink`.
 
 ### Step 5: First device run
-Build a development APK, deploy (ask before install, constraint 12), launch from Control Glasses. Verify in `adb logcat -s Unity SCS.Vision`: model loaded, results arriving with source timestamps, no exceptions. Owner checks the HUD face box tracks their test subject (a consenting person or a printed/displayed face; no bystanders). Inspect the merged APK's native libs (`unzip -l` on the APK, text only): exactly one `libc++_shared.so` for arm64-v8a; record APK size before/after.
+Build a development APK, deploy (ask before install, constraint 12), launch from Control Glasses. Verify in `adb logcat -s Unity SCS.Vision`: model loaded, results arriving with source timestamps, no exceptions. Owner checks the HUD face box tracks their test subject (a consenting person or a printed/displayed face; no bystanders). Inspect the merged APK's native libs (`unzip -l` on the APK, text only): exactly one `libc++_shared.so` for arm64-v8a; record APK size before/after. Per convention 11, check whether a `packaging` rule in the `.androidlib` `build.gradle` actually changed the merged APK; if it did not and a duplicate exists, the fix is a custom launcher Gradle template, which is a `ProjectSettings` change: stop and ask the owner before making it.
 
 ### Step 6: Measure under load
-With the XREAL session, Eye capture and stereo render running, log per result: capture→result latency and inter-result interval, for CPU and GPU delegates, with and without blendshapes, for one face, across the session length the owner sets. Write `docs/measurements/vision-landmarker-{date}.md` with constraint-2 metadata (device, Android build, glasses firmware, SDK, Control Glasses, editor, model id, delegate, input size, conditions, sample count, median, p95, max, dropped-frame fraction). Also note thermal status at start/end (from `m1-evaluation` tooling if merged, otherwise `adb shell dumpsys thermalservice` text).
+With the XREAL session, Eye capture and stereo render running, log per result: capture→result latency and inter-result interval, for CPU and GPU delegates, with and without blendshapes, for one face, across the session length the owner sets. Write `docs/measurements/vision-landmarker-{date}.md` with constraint-2 metadata (device, Android build, glasses firmware, SDK, Control Glasses, editor, model id, delegate, input size, conditions, sample count, median, p95, max, dropped-frame fraction). Also note thermal status at start/end (from `m1-evaluation` `task-02-perf-thermal-capture` tooling if merged, otherwise `adb shell dumpsys thermalservice` text).
 
 ### Step 7: Decide D8 and freeze the contract
 Compare against the owner's recorded minimum. Keep MediaPipe (and the chosen delegate/mode) or trip the kill criterion and record the detection-only fallback as the next step (a plan edit). Freeze `face-observations` with `manage-contracts` listing all consumers under Reviewed by (task-03, task-04, task-05 and `captions-anchoring` may review by reading).
 
 ## Testing
 
-- [ ] `FaceObservationParseTests` pass (`tools/unity/run-tests.sh EditMode`, total > 0, failed = 0)
+- [ ] `FaceObservationParseTests` and `FaceFrameEventTests` pass (`tools/unity/run-tests.sh EditMode`, total > 0, failed = 0)
 - [ ] Device run (rung 4): results in logcat with source timestamps; no errors in `adb logcat -s Unity`; HUD box confirmed by the owner (serves "landmarker bridge works end to end")
 - [ ] Measurement file complete (serves the kill criterion and D8)
 - [ ] APK contains one `libc++_shared.so`; size change recorded
@@ -128,7 +137,8 @@ Compare against the owner's recorded minimum. Keep MediaPipe (and the chosen del
 ## Owner Review Checklist
 
 Check:
-- [ ] License rows recorded before the Gradle dependency appeared in the diff
+- [ ] License rows recorded before the Gradle dependency appeared in the diff (convention 9)
+- [ ] One `vision/frame` event per processed result, stamped with the source frame's capture time
 - [ ] Model file not committed; fetch script verifies a hash
 - [ ] Results carry the source frame's capture time, not arrival time
 - [ ] No managed allocations or Unity API calls off the main thread
@@ -161,3 +171,8 @@ Questions you should be able to answer:
 - GPU delegate contention with XREAL rendering — measured, not assumed.
 - Model file license wording may differ from the code license — re-check the model card at execution; stop if unclear (constraint 4).
 - Decision needed: minimum result rate/latency (owner, before step 6); delegate and running mode (step 7); D8.
+
+## Conflict Avoidance Notes
+
+- Within this flat plan, files shared along the dependency chain (01 → 02 → 03 → 04 → 05; ROADMAP section 3, convention 10): `FaceDebugOverlay.cs` (created here, extended by task-04 and task-05), `docs/ai-knowledge/architecture/vision-pipeline.md` (created by task-01, extended here and by tasks 03–05), `RESEARCH.md` (here, then task-03). No two of these tasks can run in parallel.
+- Across plans: `tools/models/*`, `ModelProvisioner.cs` and `ModelStamp.cs` are shared with `asr-integration` `phase-1/task-02-model-provisioning`. Whichever plan's PR merges first creates them; the other merges `master` into its plan branch and extends them (ROADMAP section 3, parallelism note).

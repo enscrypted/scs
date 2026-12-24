@@ -8,7 +8,7 @@
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 4 (engine runs the corpus on the S25; results pulled, summarized, recorded per constraint 2)
-**Revisit before executing**: ⚠ glasses scripted subset availability (task-01 / `audio-capture` task-05); ⚠ current sherpa-onnx release and English streaming model list (re-check; 2.0.4 and the model names below are as of 2026-12-24)
+**Revisit before executing**: ⚠ glasses scripted subset availability (task-01 / `audio-capture` `task-05-audio-recording-and-av-sync`); ⚠ current sherpa-onnx release and English streaming model list (re-check; 2.0.4 and the model names below are as of 2026-12-24; anything not recorded in RESEARCH.md by task-02 blocks this task)
 
 What may change: if the glasses subset is missing, run LibriSpeech + MUSAN mixes now and re-run the glasses subset when it exists (same configurations, recorded as a follow-up result file).
 
@@ -37,9 +37,9 @@ sherpa-onnx is the most complete offline streaming toolkit in the candidate list
 ## Context
 
 - Version (2026-12-24): sherpa-onnx v2.0.4 (2026-12-09). Distribution: GitHub release assets (`sherpa-onnx-2.0.4.aar`, also `sherpa-onnx-static-link-onnxruntime-2.0.4.aar`), not Maven Central. License Apache-2.0. Re-check the latest release at execution; use a release, not `nightly`.
-- English streaming Zipformer models listed on the model page (2026-12-24): `sherpa-onnx-streaming-zipformer-en-2023-06-26`, `sherpa-onnx-streaming-zipformer-en-2023-02-21`, a 20M English model (`sherpa-onnx-streaming-zipformer-en-20M-…`; exact name from the page). **Exclude** `…-en-2023-06-21` (training data with unverified GigaSpeech terms, research digest) and any "kroko" model (license "other"). Read each model card for training data and license before downloading; record in `tools/asr-bench/licenses/sherpa.md` first (AGENTS.md constraint 4; task-06 consolidates into RESEARCH.md). LibriSpeech-trained English models are Apache-2.0 per RESEARCH.md — confirm per model.
-- Third-party reference only, **not measured here**: arXiv 2612.14803 reports RTF 0.0258 for a 24M English streaming model on a Galaxy S25 Ultra CPU (sherpa-onnx v2.0.2, ORT 1.28.2, INT8, 0.96 s chunks, 2–4 threads). Use it to sanity-check order of magnitude only.
-- Silero VAD v6.3 is available inside sherpa-onnx; this task may record how endpointing behaves with and without VAD, but the VAD decision is D7 (`audio-capture` task-04).
+- English streaming Zipformer models listed on the model page (2026-12-24): `sherpa-onnx-streaming-zipformer-en-2023-06-26`, `sherpa-onnx-streaming-zipformer-en-2023-02-21`, a 20M English model (`sherpa-onnx-streaming-zipformer-en-20M-…`; exact name from the page). **Exclude** `…-en-2023-06-21` (training data with unverified GigaSpeech terms, research digest) and any "kroko" model (license "other"). phase-1/task-02-bench-app-skeleton recorded the AAR and each candidate model (license, training-data note, check date) in `RESEARCH.md` before this phase (AGENTS.md constraint 4, ROADMAP convention 9). Use only recorded artifacts. If the release or model list changed and a needed artifact is not recorded, mark this task `blocked` and ask the owner: the owner either records it in RESEARCH.md on the plan branch first (a plan edit, possible because learning mode never runs task-03 and task-04 at the same time) or picks a recorded artifact.
+- Third-party reference only, **not measured here, and unverified** (the paper could not be fetched during planning; the figure is as cited in RESEARCH.md): arXiv 2612.14803 reports RTF 0.0258 for a 24M English streaming model on a Galaxy S25 Ultra CPU (sherpa-onnx v2.0.2, ORT 1.28.2, INT8, 0.96 s chunks, 2–4 threads). Use it to sanity-check order of magnitude only.
+- Silero VAD v6.3 is available inside sherpa-onnx; this task may record how endpointing behaves with and without VAD, but the VAD decision is D7 (`audio-capture` `task-04-levels-and-vad`).
 - Benchmark limits to state in every result file: pre-recorded input, no Unity, no camera/render load, phone state per summary record.
 - Desktop availability matters for D9: note that the v2.0.4 release ships `sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar` (macOS arm64 natives for the Java API); record whether a C API/shared library for macOS is also available.
 
@@ -48,12 +48,12 @@ sherpa-onnx is the most complete offline streaming toolkit in the candidate list
 - [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged)
 - [ ] This task's `status.md` is not already `in-progress` or `complete` (if it is, investigate first)
 - [ ] Read ROADMAP section 7 (learning-mode gates); licensing of models is a risk area (both reviewers + re-review)
-- [ ] Re-check the sherpa-onnx release and model list; record versions, licenses, URLs and SHA-256 in `tools/asr-bench/licenses/sherpa.md` before fetching
-- [ ] Owner-set WER threshold exists (task-01)
+- [ ] Re-check the sherpa-onnx release and model list against the RESEARCH.md rows written by task-02; anything unrecorded → `blocked`, ask the owner (Context)
+- [ ] The owner-set WER threshold is committed in `tools/asr-bench/README.md` (task-01); never run an engine before it exists
 
 ## Scope
 
-**In**: fetch script with checksums, sherpa flavor and adapter, configuration matrix (kept small: e.g. 2–3 models × INT8/FP32 × 2 thread counts × default endpointing, plus one chunk-size variation if the model supports it), runs in both modes over all corpus subsets, summarized result file, licenses recorded.
+**In**: an engine manifest with checksums for `fetch-bench-models.sh`, sherpa flavor and adapter, configuration matrix (kept small: e.g. 2–3 models × INT8/FP32 × 2 thread counts × default endpointing, plus one chunk-size variation if the model supports it), runs in both modes over all corpus subsets, summarized result file, licenses recorded.
 
 **Out**: Unity integration; NPU; custom model training or export; tuning beyond the listed matrix (note ideas for later).
 
@@ -61,25 +61,22 @@ sherpa-onnx is the most complete offline streaming toolkit in the candidate list
 
 | File | Action | Notes |
 |------|--------|-------|
-| `tools/asr-bench/models/fetch-sherpa.sh` | create | Downloads the AAR and models to gitignored locations, verifies SHA-256 |
-| `tools/asr-bench/models/sherpa.sha256` | create | Pinned checksums |
+| `tools/asr-bench/models/sherpa.manifest.json` | create | AAR and model entries (`name`, `version`, `url`, `sha256`, `license`, `dest`) read by `tools/asr-bench/fetch-bench-models.sh`; artifacts land in gitignored locations |
 | `tools/asr-bench/android/app/sherpa.gradle.kts` | modify | Dependency on the local AAR for the `sherpa` flavor |
 | `tools/asr-bench/android/app/src/sherpa/java/.../SherpaEngine.kt` | create | Adapter implementing `AsrEngine` |
 | `tools/asr-bench/configs/sherpa-*.json` | create | Configuration matrix entries |
 | `docs/measurements/asr-bench-sherpa-{YYYY-MM-DD}.md` | create | Results (date from `date`) |
-| `tools/asr-bench/licenses/sherpa.md` | create | Artifact + per-model license record (name, version, license, training-data note, URL, SHA-256, check date), written **before** fetching; task-06 copies it into the RESEARCH.md stack table |
 
 ### Do NOT Modify
 
-- `tools/asr-bench/android/app/moonshine.gradle.kts`, `app/src/moonshine/**`, `tools/asr-bench/models/fetch-moonshine.sh`, `tools/asr-bench/configs/moonshine-*.json` — owned by phase-2/task-04-moonshine-streaming (same phase)
-- `tools/asr-bench/android/app/build.gradle.kts` and shared app sources — owned by task-02 (fix there via a defect if needed)
-- `RESEARCH.md` — consolidated by phase-4/task-06-engine-decision (keeps the two phase-2 tasks from editing the same file). RESEARCH.md already lists the engine (sherpa-onnx, Apache-2.0) in its stack table, so AGENTS.md constraint 4 is met at engine level; model-level records go in `tools/asr-bench/licenses/sherpa.md`
-- `tools/asr-bench/licenses/moonshine.md` — owned by phase-2/task-04-moonshine-streaming
+- `tools/asr-bench/android/app/moonshine.gradle.kts`, `app/src/moonshine/**`, `tools/asr-bench/models/moonshine.manifest.json`, `tools/asr-bench/configs/moonshine-*.json` — owned by phase-2/task-04-moonshine-streaming (same phase)
+- `tools/asr-bench/android/app/build.gradle.kts`, shared app sources, `tools/asr-bench/run-bench.sh`, `tools/asr-bench/fetch-bench-models.sh` — owned by phase-1/task-02-bench-app-skeleton (fix there via a defect if needed)
+- `RESEARCH.md` — license rows were written by phase-1/task-02-bench-app-skeleton; phase-4/task-06-engine-decision records the decision (keeps the two phase-2 tasks from editing the same file)
 
 ## Implementation Steps
 
-### Step 1: Licenses and artifacts first
-Read the release notes and each model card with the owner; record name, version, license, training data note, URL, SHA-256 and check date in `tools/asr-bench/licenses/sherpa.md`. Write `fetch-sherpa.sh` (no artifacts in git; destination under the gitignored models dir; checksum verification fails loudly). Explain why licensing comes before code here.
+### Step 1: Licenses checked, artifacts fetched
+With the owner, compare the release notes and each model card with the RESEARCH.md rows from task-02 (stop if anything is unrecorded, see Context). Write `sherpa.manifest.json` with URL and SHA-256 per artifact and fetch with `tools/asr-bench/fetch-bench-models.sh sherpa` (no artifacts in git; checksum verification fails loudly). Explain why licensing comes before code here.
 
 ### Step 2: The adapter
 Wire the AAR into the `sherpa` flavor; implement `SherpaEngine` mapping `acceptPcm16` to the online recognizer's stream (float samples at 16 kHz), `poll` to decode-while-ready plus partial text, endpoint detection to `final` events; expose config keys (model dir, num threads, decoding method, endpoint rules). Show and explain the transducer streaming loop. Alternative rejected: calling the C API directly via JNI (more code, no gain for a benchmark).
@@ -88,7 +85,7 @@ Wire the AAR into the `sherpa` flavor; implement `SherpaEngine` mapping `acceptP
 One model, one config, a few utterances on the S25 in real-time mode; check events look sane (partials grow, finals appear at utterance ends) and that the APK's merged native libs include exactly what you expect (list `lib/arm64-v8a/` — note ORT and `libc++_shared.so` for `asr-integration`). Record APK size delta.
 
 ### Step 4: Configuration matrix
-Write the config files; agree with the owner on the matrix size before running. Cool-down protocol between runs (task-02 README stub: thermal status NONE and a recorded idle period). Run real-time (latency) and max-speed (RTF) for each config over all subsets.
+Write the config files; agree with the owner on the matrix size before running. Cool-down protocol between runs (task-02 README stub: thermal status NONE and a recorded idle period). Run real-time (latency) and max-speed (RTF) for each config over all subsets with `run-bench.sh --flavor sherpa --models-dir … --config …`.
 
 ### Step 5: Summarize and record
 Pull results, run `scs_eval` report, write `docs/measurements/asr-bench-sherpa-{date}.md` with constraint-2 metadata, per-subset WER and latency distributions (n, median, p90, p95, max), RTF, peak PSS, APK size, notes on failure modes (hallucinated words, long silences, numbers). Compare against the owner's WER threshold. Mention the third-party figure only as context, labelled.
@@ -104,7 +101,7 @@ Test data: task-01 corpus (licensed + consenting scripted recordings), outside g
 ## Documentation / KB Updates
 
 - [ ] Result file in `docs/measurements/`
-- [ ] `tools/asr-bench/licenses/sherpa.md` (RESEARCH.md consolidated in task-06)
+- [ ] RESEARCH.md not edited here (rows from task-02; decision in task-06); note any license detail the model cards added in `status.md` for task-06
 - [ ] KB doc deferred to task-06 (state in status)
 
 ## Owner Review Checklist
@@ -118,7 +115,7 @@ Test data: task-01 corpus (licensed + consenting scripted recordings), outside g
 
 - [ ] sherpa flavor builds; all matrix runs done on the S25
 - [ ] `docs/measurements/asr-bench-sherpa-{date}.md` written with constraint-2 metadata
-- [ ] Licenses recorded in `tools/asr-bench/licenses/sherpa.md` before use
+- [ ] Only artifacts recorded in RESEARCH.md (by task-02) were fetched and used
 - [ ] Documentation / KB updates done or explicitly not needed
 - [ ] Changes committed on `task/asr-benchmark/phase-2/task-03-sherpa-onnx-zipformer`
 - [ ] `status.md` updated

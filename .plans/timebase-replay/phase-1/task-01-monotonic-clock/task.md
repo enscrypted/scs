@@ -37,7 +37,8 @@ The product rule "all stages carry one monotonic capture timebase" (AGENTS.md co
 ## Context
 
 - Roadmap section 2, rule 1 (one timebase), and the Decisions table in this plan's overview.
-- The audio probe from the field tests (RESEARCH.md, gate 4) used `clock_gettime(CLOCK_BOOTTIME)` = `SystemClock.elapsedRealtimeNanos()`; this block makes that the project-wide rule.
+- `CLOCK_BOOTTIME` is chosen because it keeps counting through deep sleep and `AudioTimestamp` can report it directly (`TIMEBASE_BOOTTIME`), so audio needs no conversion. (The throwaway audio probe of 2026-12-24 also stamped with it; that probe is field-test history outside the repo, not RESEARCH.md evidence.)
+- Assembly direction (ROADMAP section 2): `SCS.Core` references nothing; `SCS.Android`, `SCS.XREAL` and `SCS.Replay` reference `SCS.Core` only; `SCS.Runtime` is the composition root. Every assembly therefore gets "now" from `SCS.Core`: the platform clock (`BootTimeSource`, a plain P/Invoke with no UnityEngine dependency) and the process-wide holder `ScsTime` live in Core; `ScsClock` in Runtime only logs the choice at startup and runs the dev-build cross-check that needs `AndroidJavaClass`. Sources in other assemblies take an `ITimeSource` through their constructor (default `ScsTime.Source`), which keeps them testable with `ManualTimeSource`.
 - `foundations` created `SCS.Core` (engine-free, `noEngineReferences: true`), `SCS.Android` (Android + Editor platforms), `SCS.Runtime`, the EditMode/PlayMode test assemblies, `ScsLog`, and `tools/unity/run-tests.sh`. Read those files before starting; this block adds to them.
 - Native bridge pattern: C# interface + Editor stub + Android implementation (`SCS-Unity-Project/AGENTS.md`). Platform code behind `#if UNITY_ANDROID && !UNITY_EDITOR` (constraint 8).
 
@@ -52,8 +53,9 @@ The product rule "all stages carry one monotonic capture timebase" (AGENTS.md co
 
 ### In
 - `ITimeSource` (`long NowNs { get; }`, plus a `Name`/description for logs)
-- `StopwatchTimeSource` (Editor and fallback), `ManualTimeSource` (tests), Android `BootTimeSource` via `clock_gettime(CLOCK_BOOTTIME)`
-- A single place that chooses the implementation at startup (`ScsClock` in Runtime) and logs which one is active
+- `StopwatchTimeSource` (Editor and fallback), `ManualTimeSource` (tests), `BootTimeSource` via `clock_gettime(CLOCK_BOOTTIME)` (P/Invoke compiled only under `UNITY_ANDROID && !UNITY_EDITOR`; platform defines apply to engine-free assemblies too)
+- `ScsTime` in Core: the process-wide `ITimeSource` (`ScsTime.Source`), defaulting to `BootTimeSource` on an Android device and `StopwatchTimeSource` elsewhere; tests may swap it and must restore it
+- `ScsClock` in Runtime: logs the active source at startup through `ScsLog`
 - A dev-build startup check that samples the P/Invoke clock and `SystemClock.elapsedRealtimeNanos()` back to back and logs the difference distribution
 - KB doc `docs/ai-knowledge/architecture/timebase.md` (new)
 
@@ -69,9 +71,11 @@ The product rule "all stages carry one monotonic capture timebase" (AGENTS.md co
 | `SCS-Unity-Project/Assets/SCS/Core/Time/StopwatchTimeSource.cs` | create | `Stopwatch.GetTimestamp` → ns, overflow-safe |
 | `SCS-Unity-Project/Assets/SCS/Core/Time/ManualTimeSource.cs` | create | `Set`, `Advance` |
 | `SCS-Unity-Project/Assets/SCS/Core/Time/TimeUnits.cs` | create | ns/ms/s helpers, no magic numbers |
-| `SCS-Unity-Project/Assets/SCS/Android/Time/BootTimeSource.cs` | create | P/Invoke on device; Editor stub throws or delegates |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Time/ScsClock.cs` | create | Selects and exposes the active `ITimeSource`; logs it; dev-build comparison |
+| `SCS-Unity-Project/Assets/SCS/Core/Time/BootTimeSource.cs` | create | P/Invoke on device; outside a device build the type reports itself unavailable and `ScsTime` never selects it |
+| `SCS-Unity-Project/Assets/SCS/Core/Time/ScsTime.cs` | create | Process-wide `ITimeSource` holder with platform default |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Time/ScsClock.cs` | create | Startup log of the active source; dev-build comparison with `SystemClock.elapsedRealtimeNanos()`; JNI fallback installer |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Time/TimeSourceTests.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/SCS.Tests.EditMode.asmdef` | modify | add a `SCS.Runtime` reference only if `foundations` `phase-2/task-04-logging-and-session-info` has not already added it (needed for the `ScsClock` test) |
 | `docs/ai-knowledge/architecture/timebase.md` | create | KB doc |
 | `docs/ai-knowledge/README.md` | modify | Index row (via `check-kb-index`) |
 
@@ -81,7 +85,8 @@ Folders get their `.meta` from an import (constraint 6).
 
 - `SCS-Unity-Project/Assets/SCS/Core/Sensors/`, `Core/Buffers/` — owned by phase-1/task-02-sample-types-and-buffers
 - `ProjectSettings/*`, `Packages/manifest.json` — no changes needed
-- `foundations` files other than adding references in asmdefs if strictly required (record any asmdef edit in Adaptations)
+- `foundations` files other than the EditMode test asmdef reference listed above (record any other asmdef edit in Adaptations)
+- `SCS-Unity-Project/Assets/SCS/Android/` — not needed: the clock lives in Core so `SCS.XREAL` and `SCS.Replay` can use it without referencing `SCS.Android`
 
 ## Implementation Steps
 
@@ -95,17 +100,17 @@ Write the interface and the test fake first. Explain why `long` nanoseconds (no 
 Implement with `Stopwatch.GetTimestamp()` and `Stopwatch.Frequency`, converting to ns without overflow (split seconds and remainder rather than multiplying ticks by 1e9). Explain the overflow trap with numbers from `long.MaxValue`. Tests: monotonic over many calls; conversion correctness on crafted tick values (factor the conversion into a pure static method so it is testable).
 
 ### Step 4: `BootTimeSource` (P/Invoke)
-Show the `timespec` struct (`[StructLayout(LayoutKind.Sequential)]`, two `long` fields for arm64) and the `[DllImport("libc")] static extern int clock_gettime(int clockId, out Timespec ts)` declaration, with `CLOCK_BOOTTIME` as a named constant (value from the Linux headers; cite the man page, do not hard-code without a comment). Guard with `#if UNITY_ANDROID && !UNITY_EDITOR`; the Editor build compiles a stub. Explain why P/Invoke beats a JNI call to `SystemClock` per sample (no JNI transition, no Java objects). Alternative kept as fallback: `AndroidJavaClass("android.os.SystemClock").CallStatic<long>("elapsedRealtimeNanos")` if the P/Invoke fails at startup (log loudly and use it). Note the IL2CPP preservation rule (constraint 10): extern methods are kept, but add `[Preserve]`/`link.xml` only if a build strips something — verify, do not guess.
+Show the `timespec` struct (`[StructLayout(LayoutKind.Sequential)]`, two `long` fields for arm64) and the `[DllImport("libc")] static extern int clock_gettime(int clockId, out Timespec ts)` declaration, with `CLOCK_BOOTTIME` as a named constant (value from the Linux headers; cite the man page, do not hard-code without a comment). Guard with `#if UNITY_ANDROID && !UNITY_EDITOR`; elsewhere the type compiles to a stub reporting "unavailable". It lives in `SCS.Core` (P/Invoke needs no UnityEngine reference), so `SCS.XREAL`, `SCS.Android` and `SCS.Replay` can stamp samples without referencing `SCS.Runtime` (ROADMAP section 2). Explain why P/Invoke beats a JNI call to `SystemClock` per sample (no JNI transition, no Java objects). Alternative kept as fallback: `AndroidJavaClass("android.os.SystemClock").CallStatic<long>("elapsedRealtimeNanos")` if the P/Invoke fails at startup: `ScsClock` (Runtime, which may use `AndroidJavaClass`) installs a JNI-backed source into `ScsTime` and logs loudly. Note the IL2CPP preservation rule (constraint 10): extern methods are kept, but add `[Preserve]`/`link.xml` only if a build strips something — verify, do not guess.
 
-### Step 5: `ScsClock` selection and the dev-build check
-At startup choose `BootTimeSource` on device, `StopwatchTimeSource` in the Editor, and log the choice through `ScsLog`. In Development Builds only, sample both the P/Invoke clock and `elapsedRealtimeNanos()` N times back to back (N a named constant) and log min/median/max of the difference, so the owner can see they are the same clock. Explain that this is a sanity check, not a measurement for the docs. Keep it out of `Update`.
+### Step 5: `ScsTime`, `ScsClock` and the dev-build check
+`ScsTime.Source` defaults to `BootTimeSource` on a device build and `StopwatchTimeSource` elsewhere (falling back to the JNI route only if the P/Invoke check fails, see Kill Criteria). Explain why a process-wide holder in Core plus constructor injection in sources is the compromise: one clock for the whole app, while every consumer can still be tested with `ManualTimeSource`. `ScsClock` (Runtime) logs the active source at startup through `ScsLog`. In Development Builds only, sample both the P/Invoke clock and `elapsedRealtimeNanos()` N times back to back (N a named constant) and log min/median/max of the difference, so the owner can see they are the same clock. Explain that this is a sanity check, not a measurement for the docs. Keep it out of `Update`.
 
 ### Step 6: KB doc
-Write `docs/ai-knowledge/architecture/timebase.md`: the rule (BOOTTIME ns everywhere), how to get "now" (`ScsClock.Source.NowNs`), forbidden clocks, and a placeholder section "Mapping other clocks" that task-03 fills. Run `check-kb-index`.
+Write `docs/ai-knowledge/architecture/timebase.md`: the rule (BOOTTIME ns everywhere), how to get "now" (`ScsTime.Source.NowNs`, or the `ITimeSource` a component was constructed with), forbidden clocks, and a placeholder section "Mapping other clocks" that task-03 fills. Run `check-kb-index`.
 
 ## Testing
 
-- [ ] EditMode: `ManualTimeSource`, tick→ns conversion (including large tick values), `StopwatchTimeSource` monotonic, `ScsClock` selects the Editor implementation in the Editor — `tools/unity/run-tests.sh EditMode`, XML parsed (total > 0, failed = 0)
+- [ ] EditMode: `ManualTimeSource`, tick→ns conversion (including large tick values), `StopwatchTimeSource` monotonic, `ScsTime` selects `StopwatchTimeSource` in the Editor and can be swapped and restored by a test — `tools/unity/run-tests.sh EditMode`, XML parsed (total > 0, failed = 0)
 - [ ] Rung 1: batchmode compile of both the Editor and an Android player build (the `#if` branches both compile) using the `foundations` build script
 - [ ] Rung 4: dev build on the S25; `adb logcat -s Unity` shows the active clock name and the back-to-back difference summary (owner OK before install)
 - [ ] Existing tests still pass; `pre-commit-check` passes
@@ -135,7 +140,7 @@ Write `docs/ai-knowledge/architecture/timebase.md`: the rule (BOOTTIME ns everyw
 - [ ] Changes committed on `task/timebase-replay/phase-1/task-01-monotonic-clock` (owner approved the commit)
 - [ ] `status.md` updated
 
-### Kill Criteria
+## Kill Criteria
 - If `clock_gettime` via P/Invoke is unavailable or returns a different clock from `elapsedRealtimeNanos()` on the S25 (differences not small and stable in the dev-build check), switch the device implementation to the JNI fallback (cache the `AndroidJavaClass`), record the adaptation, and measure its call cost before task-05 relies on it.
 
 ## Risks, Open Questions, Decisions Needed

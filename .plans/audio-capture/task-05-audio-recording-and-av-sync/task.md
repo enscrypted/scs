@@ -8,21 +8,21 @@
 **Issue**: none
 **Milestone**: M1 — one speaker, quiet room ([roadmap section 1](../../ROADMAP.md#1-product-goal-and-milestones))
 **Verification rung required**: 4 (device recording, pulled and analysed), plus rung 5 (owner performs the clap protocol)
-**Revisit before executing**: ⚠ depends on `timebase-replay` task-04 (D5 frame encoding) and task-07 (recorder structure), and on task-01/02 here (D4: whether audio timestamps come from `AudioTimestamp` or from arrival time)
+**Revisit before executing**: ⚠ depends on `timebase-replay` `phase-3/task-04-session-format` (D5 frame encoding) and `phase-4/task-07-session-recorder` (recorder structure), and on task-01/02 here (D4: whether audio timestamps come from `AudioTimestamp` or from arrival time)
 
 What may change: the frame-side analysis method depends on how frames are stored (Y plane, JPEG, …). If D4 fell back to `XREALAudioCapture`, this block's offset measurement *becomes* the timestamp correction (a measured constant with its spread), not just a validation.
 
 ## Objective
 
 Make recorded sessions complete for audio:
-- the dev-build recorder writes the audio track (`audio/pcm.f32` + `audio/index.csv`, format `audio-pcm-f32le-v1` per the session-format contract);
+- the dev-build recorder writes the audio track (`audio/pcm.f32` + `audio/index.csv`, format `audio-pcm-f32le-v1` per the session-format contract) through a thin `IRecorderTrack` adapter around the Core `AudioTrack` writer that `timebase-replay` already built;
 - the replay audio source reads it back bit-exact.
 
 Then **measure** the audio-vs-video timing offset on the capture timebase with a clap protocol and `tools/sessions/av_sync.py`. Record the distribution in `docs/measurements/av-sync-{date}.md` with full constraint-2 metadata.
 
 ## Why it matters
 
-Speaker association compares the timing of speech with the timing of mouth movement. If audio and frames are offset on our timebase (capture latency, filter delay, a clock mapping error), association systematically lines up the wrong moments. This block is the end-to-end check that the timebase work (`timebase-replay` task-01/03/05, tasks 01–03 here) holds together, and it gives the number later blocks correct for (roadmap cross-cutting concern "Timebase and synchronization").
+Speaker association compares the timing of speech with the timing of mouth movement. If audio and frames are offset on our timebase (capture latency, filter delay, a clock mapping error), association systematically lines up the wrong moments. This block is the end-to-end check that the timebase work (`timebase-replay` `phase-1/task-01-monotonic-clock`, `phase-2/task-03-clock-domain-probe`, `phase-3/task-05-xreal-device-sources`; tasks 01–03 here) holds together, and it gives the number later blocks correct for (roadmap cross-cutting concern "Timebase and synchronization").
 
 ## Concepts you will learn
 
@@ -35,18 +35,19 @@ Speaker association compares the timing of speech with the timing of mouth movem
 
 ## Context
 
-- Contract `../../timebase-replay/contracts/session-format.md`: audio track layout (`audio/pcm.f32` interleaved little-endian float32 + `audio/index.csv` with `sequence,first_sample_time_ns,time_quality,sample_rate_hz,channels,frame_count,byte_offset`), manifest `TrackInfo`. This task is the named producer of the audio track. Record the **raw** device chunks (48 kHz, 2 ch, as captured), not the resampled stream, so replay exercises task-03 too.
-- Recorder: `timebase-replay` task-07 (`Assets/SCS/Runtime/Recording/`): dev builds only, explicit start, visible indicator, app-private storage, pull script. This plan modifies those files after `timebase-replay` merged; keep its consent and indicator rules intact.
-- Replay: `timebase-replay` task-06 (`Assets/SCS/Sensors/Replay/`). If it already has `ReplayAudioSource` reading this format, verify it; otherwise add it.
+- Contract `../../timebase-replay/contracts/session-format.md`: audio track layout (`audio/pcm.f32` interleaved little-endian float32 + `audio/index.csv` with the columns the contract defines, including `discontinuity`), manifest `TrackInfo`. Follow the contract's column list exactly; do not restate it here.
+- Writer: `timebase-replay` `phase-3/task-04-session-format` built the format, reader **and writer** in `SCS-Unity-Project/Assets/SCS/Core/Sessions/AudioTrack.cs` for this task's use. Reuse it. This task adds only `AudioRecorderTrack` (an `IRecorderTrack` adapter in `SCS.Runtime/Recording/`) that feeds chunks to that writer through the recorder's background writer. This task is the named producer of the audio track. Record the **raw** device chunks (48 kHz, 2 ch, as captured), not the resampled stream, so replay exercises task-03 too.
+- Recorder: `timebase-replay` `phase-4/task-07-session-recorder` (`SCS-Unity-Project/Assets/SCS/Runtime/Recording/`): dev builds only, explicit start, consent step, visible indicator, app-private storage under the run's session directory `scs/{session_id}/` (ROADMAP section 3, convention 2), pull script. Register the audio track through its `IRecorderTrack` hook; keep its consent and indicator rules intact.
+- Replay: `timebase-replay` `phase-4/task-06-replay-sources` (`SCS-Unity-Project/Assets/SCS/Sensors/Replay/`). If it already has `ReplayAudioSource` reading this format, verify it; otherwise add it.
 - Media access: frames and audio are captured media. Agents run scripts that output text (offsets, statistics). An agent opens frames or listens only with the owner's per-case permission (AGENTS.md constraint 3). The default visual-event method is **owner-labelled frame indices** or a frame-difference script; an agent never views frames by default.
-- Participants: the owner (and optionally consenting helpers) only; recordings stay on the dev drive `recordings/` (gitignored), never committed, never sent to remote models.
-- Python: `tools/eval/.venv` (numpy, scipy, soundfile; re-check versions at execution, install in the venv only).
+- Participants: the owner (and optionally consenting helpers) only; pulled recordings stay on the dev drive `recordings/` (or the gitignored repo-root `/recordings/`), never committed, never sent to remote models.
+- Python: `tools/eval/.venv`; add numpy and soundfile to `tools/eval/requirements.txt` if absent (scipy came with task-03), versions looked up at execution, installed in the venv only.
 
 ## Before You Start
 
 - [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged); `timebase-replay` merged into `master`
 - [ ] This task's `status.md` is not already `in-progress` or `complete` (if it is, investigate first)
-- [ ] Re-read the ⚠ note; read D4 (task-01/02 status) and D5 (`timebase-replay` task-04)
+- [ ] Re-read the ⚠ note; read D4 (task-01/02 status) and D5 (`timebase-replay` `phase-3/task-04-session-format`)
 - [ ] Read the referenced docs and contracts:
   - `../../timebase-replay/contracts/session-format.md` and the merged recorder/replay code + KB docs
   - `docs/ai-knowledge/features/audio-pipeline.md`
@@ -55,7 +56,7 @@ Speaker association compares the timing of speech with the timing of mouth movem
 ## Scope
 
 ### In
-- Audio track writer in the recorder; manifest entry; dropped-chunk counting
+- `IRecorderTrack` adapter for audio over the Core writer; manifest entry; dropped-chunk counting
 - Replay audio source verification (or implementation) with a round-trip test
 - `tools/sessions/av_sync.py` plus a protocol doc
 - A device recording session (owner), the analysis, and a measurement record
@@ -68,14 +69,20 @@ Speaker association compares the timing of speech with the timing of mouth movem
 
 | File | Action | Notes |
 |------|--------|-------|
-| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/AudioTrackWriter.cs` | create | Writes `audio/pcm.f32` + `audio/index.csv` |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/*.cs` (session recorder) | modify | Register the audio track; keep consent/indicator behaviour |
-| `SCS-Unity-Project/Assets/SCS/Core/Sessions/*.cs` | modify (only if needed) | Audio track reader/writer helpers if `timebase-replay` left them as stubs |
-| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayAudioSource.cs` | create or modify | Reads the audio track |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/AudioRecorderTrack.cs` | create | `IRecorderTrack` adapter: drains `IAudioSource` chunks into the Core `AudioTrack` writer via the recorder's background writer |
+| The recorder's track registration point in `SCS-Unity-Project/Assets/SCS/Runtime/Recording/` (name per merged `timebase-replay` code) | modify | Register the audio track; keep consent/indicator behaviour |
+| `SCS-Unity-Project/Assets/SCS/Core/Sessions/AudioTrack.cs` | modify (only if a gap is found) | Only to fix a missing writer capability; record it as an adaptation |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayAudioSource.cs` | create or modify | Reads the audio track (exists if `timebase-replay` `phase-4/task-06-replay-sources` built it) |
 | `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Audio/AudioRecordReplayTests.cs` | create | Round-trip test |
-| `tools/sessions/av_sync.py` | create | Offset analysis (text output only) |
+| `tools/sessions/av_sync.py` | create | Thin CLI wrapper (text output only) over `tools/eval/scs_eval/av_sync.py` |
+| `tools/eval/scs_eval/av_sync.py` | create | Offset analysis logic in the single Python package; reads sessions with `scs_eval.sessions.reader` |
+| `tools/eval/tests/test_av_sync.py` | create | pytest version of the selftest |
 | `tools/sessions/AV_SYNC_PROTOCOL.md` | create | The clap protocol |
 | `docs/measurements/av-sync-{YYYY-MM-DD}.md` | create | Date from `date`; measurement record |
+| `tools/eval/requirements.txt` | modify | numpy/soundfile if absent |
+| `docs/ai-knowledge/features/audio-pipeline.md` | modify | Recording, replay, A/V sync (created by task-02, which this task depends on) |
+| `RESEARCH.md` | modify | A/V offset evidence row (also edited by tasks 01–02 earlier in the chain) |
+| `TECHNICAL_DESIGN.md` | modify (only if the result changes an assumption) | Timebase note |
 
 ### Do NOT Modify
 
@@ -90,17 +97,17 @@ Execution gates: [ROADMAP section 7](../../ROADMAP.md#7-how-blocks-are-executed-
 Explain what an A/V offset is on *our* timebase. Both streams carry capture times, so a perfect system shows a zero median offset with a spread bounded by frame interval and onset precision. List the error sources:
 - capture latency not fully captured by the mapping;
 - resampler group delay (corrected in task-03);
-- frame timestamp domain mapping (`timebase-replay` task-03/05).
+- frame timestamp domain mapping (`timebase-replay` `phase-2/task-03-clock-domain-probe`, `phase-3/task-05-xreal-device-sources`).
 
 Rejected alternatives:
 - eyeballing waveforms against video: not repeatable;
 - a dedicated sync generator device: extra hardware; a clap gives enough precision to start.
 
-### Step 2: Audio track writer
-Drain the raw chunks the recorder receives and append the PCM to `audio/pcm.f32`. Write an index row per chunk with `first_sample_time_ns`, `time_quality`, rate, channels, frame count and byte offset. Count dropped chunks if the writer falls behind (it must never block the main thread; use a background writer queue, following the recorder's existing pattern). Add the track to the manifest.
+### Step 2: Audio recorder track (adapter over the Core writer)
+`AudioRecorderTrack` implements the recorder's `IRecorderTrack` and is registered with `RecorderTracks.Register(...)` (from `timebase-replay` `phase-4/task-07-session-recorder`) at startup in dev builds: it drains the raw chunks from `IAudioSource` and hands them to the Core `AudioTrack` writer on the recorder's background writer, which appends the PCM and one index row per chunk with every column the contract defines (including `time_quality` and `discontinuity`). Count dropped chunks if the writer falls behind (it must never block the main thread). Add the track to the manifest. Explain why the format code stays in `SCS.Core` (one writer, shared with tests and Mac tools) and the adapter in `SCS.Runtime`.
 
 ### Step 3: Replay and round trip
-`ReplayAudioSource` reads the track and serves `AudioChunk`s with the recorded timestamps. PlayMode test: generate synthetic chunks with known content and timestamps, record them through the writer to a temp session, replay, and compare. Samples, timestamps, quality flags and gaps must be identical. Explain why the test uses synthetic data (deterministic, committed-free).
+`ReplayAudioSource` reads the track and serves `AudioChunk`s with the recorded timestamps. PlayMode test: generate synthetic chunks with known content and timestamps, record them through the writer to a temp session, replay, and compare. Samples, timestamps, quality flags, `discontinuity` flags and gaps must be identical. Explain why the test uses synthetic data (deterministic, committed-free).
 
 ### Step 4: Protocol
 Write `AV_SYNC_PROTOCOL.md`:
@@ -131,7 +138,7 @@ Write `docs/measurements/av-sync-{date}.md` with:
 - D4/D5 state, conditions, sample count;
 - median and spread, the precision bound, and caveats.
 
-Update RESEARCH.md (evidence row) and the KB doc. If the median offset is clearly non-zero beyond the precision bound, record it as a finding for `captions-anchoring` task-04 and do not patch it here.
+Update RESEARCH.md (evidence row) and the KB doc. If the median offset is clearly non-zero beyond the precision bound, record it as a finding for `captions-anchoring` `task-04-association-v1` and do not patch it here.
 
 ## Testing
 
@@ -171,7 +178,7 @@ Update RESEARCH.md (evidence row) and the KB doc. If the median offset is clearl
 
 ## Kill Criteria
 
-- If the offset spread is much larger than the frame-interval precision bound and does not shrink with better onset detection, the timebase mapping (audio or frames) is unreliable. Stop and re-open `timebase-replay` task-03/05 or task-01 here (`add-defect`), and do not build association on it. The threshold for "much larger" is set with the owner before the analysis and recorded in `status.md`.
+- If the offset spread is much larger than the frame-interval precision bound and does not shrink with better onset detection, the timebase mapping (audio or frames) is unreliable. Stop and re-open `timebase-replay` `phase-2/task-03-clock-domain-probe`/`phase-3/task-05-xreal-device-sources` (a bug plan, since that plan has merged) or task-01 here (`add-defect`), and do not build association on it. The threshold for "much larger" is set with the owner before the analysis and recorded in `status.md`.
 
 ## Risks, Open Questions, Decisions Needed
 
@@ -179,3 +186,8 @@ Update RESEARCH.md (evidence row) and the KB doc. If the median offset is clearl
 - Open: is the Eye frame timestamp the exposure start, middle or readout time? Provisional: unknown (XREAL docs silent). The measured offset absorbs it; note it as a caveat.
 - Risk: frame-difference detection is unreliable with motion. Mitigation: owner-labelled indices are the default; the detector only proposes candidates.
 - Risk: storage bandwidth when writing frames + audio. Mitigation: the recorder's background writer and `droppedCount`; audio is tiny compared with frames.
+
+## Conflict Avoidance Notes
+
+- Flat plan (ROADMAP section 3, convention 10): this task extends `audio-pipeline.md` (task-02), `RESEARCH.md` (tasks 01–02) and `tools/eval/requirements.txt` (task-03), and depends directly or transitively on all of them.
+- Files from `timebase-replay` (recorder, replay source, Core `AudioTrack.cs`) are modified only after that plan has merged to `master` and `master` has been merged into `plan/audio-capture` (ROADMAP section 3, "Parallelism").

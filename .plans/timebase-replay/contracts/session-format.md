@@ -6,88 +6,134 @@
 **Last Updated**: 2026-12-24
 **Source of Truth**: this file until `timebase-replay` merges; then `SCS-Unity-Project/Assets/SCS/Core/Sessions/` and `docs/ai-knowledge/architecture/session-format.md`
 **Plan**: Timebase and sensor interfaces with record and replay (timebase-replay)
-**Consumed By**: phase-3/task-04-session-format (defines, writer/reader), phase-4/task-06-replay-sources (reads), phase-4/task-07-session-recorder (writes); later plans: `audio-capture` task-05 (adds the audio track), `vision-face-tracking` task-03 (reads frames, adds a face-observations track), `m1-evaluation` (reads, fills `events.jsonl`), `tools/sessions/*` (reads/writes on the Mac)
+**Consumed By**: phase-3/task-04-session-format (defines; writer, reader, `SessionContext`, label format), phase-4/task-06-replay-sources (reads), phase-4/task-07-session-recorder (writes tracks), phase-4/task-08-pipeline-event-log (writes `events/`); later plans: `audio-capture` `task-05-audio-recording-and-av-sync` (writes the audio track), `vision-face-tracking` `task-03-session-face-annotation` (reads frames, adds the `faces` track), `asr-integration` `phase-2/task-05-editor-asr-backend` (adds the optional `asr_events` track), `asr-benchmark` `phase-1/task-01-corpus-and-metrics` and `m1-evaluation` `task-01-metrics-scripts` (read `labels.csv` and `events/`), `captions-anchoring` `task-04-association-v1` (reads `labels.csv` in replay tests), `tools/sessions/*` (Mac)
 **Reviewed by**: —
 
 ---
 
 ## Overview
 
-Defines the on-disk layout of a recorded or synthetic session: one directory with a manifest and one file (or file group) per track. It is the boundary between the device recorder, the Editor replay sources, and the Mac-side tools. Sessions are never committed (AGENTS.md constraints 3 and 11); they live in the app's private storage on the phone and in a gitignored `recordings/` folder on the dev drive.
+Defines the on-disk layout of a session: one directory per session with a manifest, one file (or file group) per track, the pipeline event log, and optional owner-made labels. It is the boundary between the device (recorder, event log), the Editor replay sources, and the Mac-side tools. Sessions are never committed (AGENTS.md constraints 3 and 11).
+
+**One session directory (ROADMAP convention 2).** `SessionContext` (in `SCS.Core`, created by task-04) gives every app run a `session_id` and a directory `Application.persistentDataPath/scs/{session_id}/`. The pipeline event log always writes into its `events/` subdirectory. Starting a recording begins a **new** session (new id, new directory), so one session directory holds at most one recording plus the events written while it ran; the event log follows the switch. A recorded session therefore already contains its events.
+
+**Where sessions live.** On the phone: the app-private directory above (no storage permission; removed on uninstall). On the Mac, the canonical location is the dev drive's `recordings/` folder outside the repository (DEV_SETUP section 3). The repo-root `/recordings/` is gitignored only as a safety net, not a target; `tools/sessions/pull-session.sh` refuses destinations inside the repository.
+
+**JSON conventions (ROADMAP convention 4).** `snake_case` keys; nanosecond times are JSON integers (values stay below 2^53).
 
 ---
 
 ## Type Definitions
 
 ```typescript
-/** session-YYYYMMDD-HHMMSS/manifest.json (UTF-8 JSON, written last, rewritten on close) */
+/** scs/{session_id}/manifest.json (UTF-8 JSON, written at start, rewritten on close) */
 interface SessionManifest {
-  schemaVersion: number;          // starts at 1; bump on any incompatible change (Change Log below)
-  sessionId: string;              // directory name
-  createdUtc: string;             // ISO 8601, from the device wall clock (informational only)
-  closedCleanly: boolean;         // false if the app died mid-recording
+  schema_version: number;          // starts at 1; bump on any incompatible change to the manifest structure (Change Log)
+  session_id: string;              // directory name, e.g. "s-20270110-143002-7f3a" (device wall clock + random suffix; informational, unique per device)
+  created_utc: string;             // ISO 8601, from the device wall clock (informational only, never used for ordering)
+  closed_cleanly: boolean;         // false if the app died before close
   kind: "device" | "synthetic";
+  recording: boolean;              // true when the recorder wrote sensor tracks in this session
   consent: {
-    confirmed: boolean;           // recorder UI consent step completed (device sessions)
-    participantCount: number;     // people in view who agreed; never names
-    notes: string;                // free text without personal data
+    confirmed: boolean;            // recorder UI consent step completed (device recordings)
+    participant_count: number;     // people in view who agreed; never names
+    notes: string;                 // free text without personal data
   };
   versions: {
-    deviceModel: string;          // ro.product.model
-    buildFingerprint: string;     // ro.build.fingerprint
-    androidRelease: string;
-    glassesFirmware: string;      // "unknown" unless readable or entered by the owner
-    xrealSdk: string;             // e.g. "3.1.9"
-    controlGlasses: string;       // versionName from PackageManager, or "unknown"
-    unity: string;                // Application.unityVersion
-    appVersion: string;           // Application.version + git short hash if embedded
+    device_model: string;          // ro.product.model
+    build_fingerprint: string;     // ro.build.fingerprint
+    android_release: string;
+    glasses_firmware: string;      // "unknown" unless readable or entered by the owner
+    xreal_sdk: string;             // e.g. "3.1.9"
+    control_glasses: string;       // versionName from PackageManager, or "unknown"
+    unity: string;                 // Application.unityVersion
+    app_version: string;           // Application.version + git short hash if embedded
   };
-  conditions: string;             // room, lighting, distance, noise; free text
+  conditions: string;              // room, lighting, distance, noise; free text
   clock: {
     timebase: "CLOCK_BOOTTIME";
-    startNs: number;              // first sample time in the session
-    endNs: number;
-    frameClockMapping?: { offsetNs: number; driftPpm: number; residualP50Ns: number; residualP95Ns: number }; // from ClockMapper (task-03)
+    start_ns: number;              // first sample or event time in the session
+    end_ns: number;
+    frame_clock_mapping?: { offset_ns: number; drift_ppm: number; residual_p50_ns: number; residual_p95_ns: number }; // ClockMapper (task-03)
   };
   camera?: {
     width: number; height: number;
-    focalLengthPx: [number, number]; principalPointPx: [number, number]; // GetCameraIntrinsic
-    cameraFromHead?: number[];    // 4x4 column-major, from GetDevicePoseFromHead / GetExtrinsicImuTCameraMain (task-03 decides which)
+    focal_length_px: [number, number]; principal_point_px: [number, number]; // GetCameraIntrinsic
+    camera_from_head?: number[];   // 4x4 column-major (GetDevicePoseFromHead or GetExtrinsicImuTCameraMain; task-03 decides which)
   };
   tracks: TrackInfo[];
 }
 
 interface TrackInfo {
-  name: "pose" | "frames" | "audio" | "events" | string; // later plans add tracks (e.g. "faces")
-  path: string;                   // relative to the session directory
-  format: string;                 // e.g. "pose-csv-v1", "frames-y8-raw-v1", "audio-pcm-f32le-v1"
-  sampleCount: number;
-  droppedCount: number;           // samples the recorder could not write
+  name: string;                    // core: "pose" | "frames" | "audio" | "events"; optional: "labels" | "faces" | "asr_events"; others may be added
+  path: string;                    // relative to the session directory (file or directory)
+  format: string;                  // versioned format id, e.g. "pose-csv-v1"
+  sample_count: number;            // rows/samples/events written (0 for owner-made tracks if not counted)
+  dropped_count: number;           // samples the writer could not write
+  producer: string;                // "recorder", "event-log", "tools/sessions/session_tracks.py", ...
 }
-
-/** pose.csv — header row then one row per PoseSample */
-// time_ns,time_quality,px,py,pz,qx,qy,qz,qw,tracking
-
-/** frames/index.csv + frames/NNNNNNNN.{y8|i420|jpg} (encoding decided under D5 in task-04) */
-// sequence,capture_time_ns,source_timestamp,time_quality,format,width,height,file
-
-/** audio/pcm.f32 (interleaved little-endian float32) + audio/index.csv; added by audio-capture task-05 */
-// sequence,first_sample_time_ns,time_quality,sample_rate_hz,channels,frame_count,byte_offset
-
-/** events.jsonl — reserved; schema owned by m1-evaluation task-01 (pipeline-events contract) */
 ```
+
+### Core tracks
+
+```text
+pose.csv                         format "pose-csv-v1"   (recorder; task-07)
+  time_ns,time_quality,px,py,pz,qx,qy,qz,qw,tracking
+
+frames/index.csv + frames/NNNNNNNN.{y8|i420|jpg}   format "frames-{encoding}-v1"   (recorder; encoding decided under D5 in task-04)
+  sequence,capture_time_ns,source_timestamp,time_quality,format,width,height,file
+
+audio/pcm.f32 + audio/index.csv  format "audio-pcm-f32le-v1"   (recorder adapter from audio-capture task-05-audio-recording-and-av-sync; writer API in phase-3/task-04-session-format)
+  pcm.f32: interleaved little-endian float32, exactly as delivered (48 kHz stereo on the glasses)
+  index.csv: sequence,first_sample_time_ns,time_quality,sample_rate_hz,channels,frame_count,byte_offset,discontinuity
+
+events/events-NNN.jsonl          format "pipeline-events-jsonl-v1"   (event log; task-08)
+  rotated JSON Lines files; schema in contracts/pipeline-events.md
+```
+
+`discontinuity` is `0` or `1` and mirrors `AudioChunk.discontinuity` (`sensor-samples` contract), so replay reproduces it.
+
+### Optional tracks (added after recording, usually on the Mac)
+
+| Track `name` | Path | Format id | Schema owner | Produced by |
+|---|---|---|---|---|
+| `labels` | `labels.csv` | `labels-csv-v1` | this contract (below) | the owner, by hand (scripted sessions and short clips) |
+| `faces` | `faces.jsonl` | `faces-jsonl-v1` | `vision-face-tracking` `contracts/face-observations.md` | `vision-face-tracking` `task-03-session-face-annotation` |
+| `asr_events` | `asr_events.jsonl` | `asr-events-jsonl-v1` | `asr-integration` `contracts/recognizer-events.md` | `asr-integration` `phase-2/task-05-editor-asr-backend` (fallback path) |
+
+Tools that add a track register it in `manifest.json` with `tools/sessions/session_tracks.py add <session-dir> <name> <path> <format>` (CLI) or, from Python tools, `scs_eval.sessions.tracks` (the same logic) (created by task-04), never by hand-editing the manifest.
+
+### Canonical label format (`labels.csv`, ROADMAP convention 3)
+
+Ground truth for every M1 metric derives from one speaking-interval schema. The first line declares the version and time base; the second is the CSV header; then one row per speaking interval.
+
+```text
+#labels-v1 time_base=capture
+speaker,start_ns,end_ns,script_ref,text,speaker_static,notes
+```
+
+| Column | Required | Meaning |
+|---|---|---|
+| `speaker` | yes | `p1`, `p2`, … for visible people (labels local to the session, never identities); `wearer` for the person wearing the glasses; `offscreen` for a speaker outside the camera view |
+| `start_ns`, `end_ns` | yes | integer nanoseconds, `end_ns > start_ns`. `time_base=capture`: the session's capture timebase (`CLOCK_BOOTTIME`, same as every track). `time_base=file_start`: nanoseconds from the start of an audio file (benchmark corpus files outside sessions) |
+| `script_ref` | no | pointer into a script, e.g. `script-03:7` |
+| `text` | no | what was said in the interval (scripted sessions with consenting speakers only; never committed) |
+| `speaker_static` | no | `1` if the speaker stayed still during the interval, `0` if not, empty if unknown (used for caption-jitter analysis) |
+| `notes` | no | free text, no personal data |
+
+Rules: intervals of different speakers may overlap (overlapping speech is real); intervals of one speaker do not overlap. Derived views, computed by consumers rather than stored separately: utterance onsets for ASR latency (`start_ns` of each interval), the VAD reference (union of all intervals, optionally excluding `wearer`), per-person speaking/silent windows for visual activity (`pN` rows), and placement scoring (which `pN`, `wearer` or `offscreen` was speaking during a caption segment). Mapping `pN` to a face track in a session is the evaluator's job (documented by `m1-evaluation` `task-01-metrics-scripts` and `captions-anchoring` `task-04-association-v1`).
 
 ---
 
 ## Behavioral Requirements
 
-1. **Append-only tracks.** Track files are written sequentially by a background writer thread; the main thread only enqueues. A crash leaves readable prefixes; the reader tolerates a truncated last row and reports `closedCleanly: false`.
-2. **Timestamps are canonical.** Every time column is `CLOCK_BOOTTIME` nanoseconds as produced by the sources (`sensor-samples` contract); the writer never re-stamps.
-3. **Payload fidelity.** PCM is stored exactly as delivered (no resampling, no gain). Frames are stored in the encoding recorded in the track's `format`; lossy encodings are allowed only if D5 chooses them, and the format string says so.
-4. **No personal data in metadata.** Manifest fields hold no names, emails or identifiers of participants.
-5. **Versioned.** Readers check `schemaVersion` and each track `format`; unknown versions fail loudly.
-6. **Size caps.** The recorder enforces a configurable maximum duration and size and stops cleanly when reached or when free storage drops below a threshold (task-07).
-7. **Synthetic sessions** use `kind: "synthetic"` and include a `ground_truth.json` describing what was generated (onsets, trajectories, frame content), so tests can assert against it.
+1. **Append-only tracks.** Track files are written sequentially by a background writer thread; the main thread only enqueues. A crash leaves readable prefixes; the reader tolerates a truncated last row and reports `closed_cleanly: false`.
+2. **Timestamps are canonical.** Every time column is `CLOCK_BOOTTIME` nanoseconds as produced by the sources (`sensor-samples` contract), written as integers; the writer never re-stamps.
+3. **Payload fidelity.** PCM is stored exactly as delivered (no resampling, no gain). Frames are stored in the encoding recorded in the track's `format`; lossy encodings are allowed only if D5 chooses them, and the format id says so.
+4. **No personal data in metadata.** Manifest fields hold no names, emails or identifiers of participants; label `speaker` values are local labels.
+5. **Versioned and extensible.** Readers check `schema_version`. A reader **skips** tracks whose `name` it does not know (logging the skip), so plans can add tracks without breaking older readers. A reader that knows a track's `name` but not its `format` id, or finds a known format malformed, **fails loudly**. Adding a track is additive; changing a core track's format means a new format id.
+6. **Size caps.** The recorder enforces a configurable maximum duration and size and stops cleanly when reached or when free storage drops below a threshold (task-07). The event log enforces its own per-session budget (task-08).
+7. **Synthetic sessions** use `kind: "synthetic"`, include `ground_truth.json` describing what was generated (onsets, trajectories, frame content) and a matching `labels.csv`, so tests can assert against both.
 
 ---
 
@@ -97,25 +143,39 @@ interface TrackInfo {
 
 ```json
 {
-  "schemaVersion": 1,
-  "sessionId": "session-20270110-143002",
-  "closedCleanly": true,
+  "schema_version": 1,
+  "session_id": "s-20270110-143002-7f3a",
+  "closed_cleanly": true,
   "kind": "device",
-  "consent": { "confirmed": true, "participantCount": 1, "notes": "scripted reading, quiet room" },
-  "clock": { "timebase": "CLOCK_BOOTTIME", "startNs": 0, "endNs": 0 },
+  "recording": true,
+  "consent": { "confirmed": true, "participant_count": 1, "notes": "scripted reading, quiet room" },
+  "clock": { "timebase": "CLOCK_BOOTTIME", "start_ns": 0, "end_ns": 0 },
   "tracks": [
-    { "name": "pose", "path": "pose.csv", "format": "pose-csv-v1", "sampleCount": 0, "droppedCount": 0 },
-    { "name": "frames", "path": "frames/index.csv", "format": "frames-y8-raw-v1", "sampleCount": 0, "droppedCount": 0 }
+    { "name": "pose", "path": "pose.csv", "format": "pose-csv-v1", "sample_count": 0, "dropped_count": 0, "producer": "recorder" },
+    { "name": "frames", "path": "frames/index.csv", "format": "frames-y8-raw-v1", "sample_count": 0, "dropped_count": 0, "producer": "recorder" },
+    { "name": "events", "path": "events/", "format": "pipeline-events-jsonl-v1", "sample_count": 0, "dropped_count": 0, "producer": "event-log" },
+    { "name": "labels", "path": "labels.csv", "format": "labels-csv-v1", "sample_count": 0, "dropped_count": 0, "producer": "tools/sessions/session_tracks.py" }
   ]
 }
 ```
 
 Counts and times are zero placeholders: no session has been recorded yet.
 
+### Example `labels.csv` (format only, invented content)
+
+```text
+#labels-v1 time_base=capture
+speaker,start_ns,end_ns,script_ref,text,speaker_static,notes
+p1,0,0,script-01:1,,1,
+wearer,0,0,,,,wearer asks a question
+```
+
+Times are zero placeholders.
+
 ### Edge Case: app killed mid-recording
 
 ```json
-{ "schemaVersion": 1, "sessionId": "session-20270110-150511", "closedCleanly": false, "tracks": [] }
+{ "schema_version": 1, "session_id": "s-20270110-150511-02bc", "closed_cleanly": false, "tracks": [] }
 ```
 
 The manifest's final rewrite never happened; the reader rebuilds `tracks` from the files present, uses complete rows only, and flags the session.
@@ -126,19 +186,24 @@ The manifest's final rewrite never happened; the reader rebuilds `tracks` from t
 
 | Task or component | Role | Key Files |
 |------|------|-----------|
-| timebase-replay task-04 | Defines; writer and reader | `Assets/SCS/Core/Sessions/*.cs`, `tools/sessions/make_synthetic_session.py`, `tools/sessions/inspect_session.py` |
-| timebase-replay task-07 | Producer (device) | `Assets/SCS/Runtime/Recording/*.cs` |
-| timebase-replay task-06 | Consumer (Editor replay) | `Assets/SCS/Sensors/Replay/*.cs` |
-| audio-capture task-05 | Producer (audio track) | per that plan |
-| vision-face-tracking task-03 | Consumer and producer (faces track) | per that plan |
-| m1-evaluation | Consumer; producer of `events.jsonl` | per that plan |
+| timebase-replay phase-3/task-04-session-format | Defines; writer, reader, `SessionContext`, track helper, label reader | `Assets/SCS/Core/Sessions/*.cs` (incl. `LabelsFile`), `tools/eval/scs_eval/sessions/*.py` (labels, tracks, reader, synthetic), thin wrappers `tools/sessions/{make_synthetic_session,inspect_session,session_tracks}.py` |
+| timebase-replay phase-4/task-07-session-recorder | Producer (sensor tracks) | `Assets/SCS/Runtime/Recording/*.cs`, `Assets/SCS/Core/Recording/*.cs` |
+| timebase-replay phase-4/task-08-pipeline-event-log | Producer (`events/`) | `Assets/SCS/Core/Telemetry/*.cs`, `Assets/SCS/Runtime/Telemetry/EventLogHost.cs` |
+| timebase-replay phase-4/task-06-replay-sources | Consumer (Editor replay) | `Assets/SCS/Sensors/Replay/*.cs` |
+| audio-capture task-05-audio-recording-and-av-sync | Producer (audio track, via the task-04 writer) | per that plan |
+| vision-face-tracking task-03-session-face-annotation | Consumer (frames) and producer (`faces`) | per that plan |
+| asr-integration phase-2/task-05-editor-asr-backend | Producer (`asr_events`, fallback) | per that plan |
+| The owner | Producer (`labels`) | `labels.csv` per session |
+| asr-benchmark phase-1/task-01-corpus-and-metrics, m1-evaluation task-01-metrics-scripts, captions-anchoring task-04-association-v1 | Consumers (`labels`, `events/`) | per those plans |
+
+All `Assets/` paths are relative to `SCS-Unity-Project/`.
 
 ---
 
 ## Verification Approach
 
-- task-04 EditMode round-trip tests (write → read, identical timestamps and payload bytes; truncated-file recovery)
-- `tools/sessions/inspect_session.py` validates a session against this contract (schema version, monotonic times, counts)
+- task-04 EditMode round-trip tests (write → read, identical timestamps, payload bytes and discontinuity flags; truncated-file recovery; unknown-track skip; known-track bad-format failure; `labels.csv` parse with both time bases)
+- `tools/sessions/inspect_session.py` validates a session against this contract (schema version, monotonic times, counts, label rules)
 - task-06 PlayMode test replays a synthetic session and checks against `ground_truth.json`
 
 ---
@@ -148,6 +213,7 @@ The manifest's final rewrite never happened; the reader rebuilds `tracks` from t
 | Date | Change | Reason | Affected Consumers | Approved By |
 |------|--------|--------|--------------------|-------------|
 | 2026-12-24 | Initial draft | -- | -- | -- |
+| 2026-12-24 | Planning review: `snake_case` keys; session directory `scs/{session_id}/` with `events/` (replacing the `events.jsonl` slot); recording begins a new session; audio index `discontinuity` column; track-extension rule; optional tracks `labels`, `faces`, `asr_events` and the `session_tracks.py` helper; canonical `labels.csv` schema; canonical Mac location | ROADMAP section 3 conventions 2–4; review round 1 findings | all consumers | planning review |
 
 ---
 

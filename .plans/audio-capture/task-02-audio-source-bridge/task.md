@@ -14,7 +14,7 @@ What may change: if task-01 tripped kill criterion 1, this task wraps `XREALAudi
 
 ## Objective
 
-Implement the device `IAudioSource` in `SCS.Android`. Once per frame it drains the Java ring buffer from task-01 into reused C# arrays and emits `AudioChunk`s, each with a first-sample timestamp on the BOOTTIME timebase computed from the `AudioTimestamp` mapping. It detects gaps and overruns, has an Editor stub, and reports the effective sample rate and continuity on device.
+Implement the device `IAudioSource` in `SCS.Android`. Once per frame it drains the Java ring buffer from task-01 into reused C# arrays and emits `AudioChunk`s, each with a first-sample timestamp on the BOOTTIME timebase computed from the `AudioTimestamp` mapping. It detects gaps and overruns, sets the contract's `discontinuity` flag, emits `audio/chunk_gap` pipeline events, has an Editor stub, and reports the effective sample rate and continuity on device.
 
 ## Why it matters
 
@@ -35,7 +35,9 @@ Every later audio consumer (resampler, VAD, ASR, recorder, association) takes `I
 - task-01's Java API: `start/stop`, ring buffer with total-frames counter, the fitted frame→BOOTTIME mapping, stats. This task may add Java methods for block reads (`readInto(float[] dst, long fromFrame)` or a direct-buffer variant). Coordinate in the Java files task-01 created; this task now owns them.
 - Native bridge pattern: SCS-Unity-Project/AGENTS.md (C# interface + Editor stub + Android impl; `AndroidJavaObject` in `using`; `#if UNITY_ANDROID && !UNITY_EDITOR`).
 - No allocations in `Update` (AGENTS.md constraint 10): preallocate arrays; one JNI call per frame for data, one occasionally for the mapping.
-- The debug HUD from `foundations` task-04 displays stats (effective rate, gaps, overruns, latency summary). Use its public API; do not edit HUD internals.
+- The debug HUD from `foundations` `phase-2/task-04-logging-and-session-info` displays stats (effective rate, gaps, overruns, latency summary). Add lines through the `HudLines` registry in `SCS.Core` (ROADMAP section 3, convention 8); do not edit HUD internals.
+- Pipeline events: `IEventSink` (in `SCS.Core`, from `timebase-replay` `phase-4/task-08-pipeline-event-log`; contract `../../timebase-replay/contracts/pipeline-events.md`). This block emits `audio/chunk_gap` (`capture_ns` = expected time of the missing samples, `missing_samples`). Emitting is cheap and allocation-free on the tick path (convention 1).
+- `AudioChunk.discontinuity` is part of the frozen `sensor-samples` contract (set on the first chunk after a gap or route change), and the session-format audio index carries it, so replay reproduces it.
 
 ## Before You Start
 
@@ -51,6 +53,7 @@ Every later audio consumer (resampler, VAD, ASR, recorder, association) takes `I
 
 ### In
 - `GlassesAudioSource : IAudioSource` (Android) and its Editor stub
+- `discontinuity` flag and `audio/chunk_gap` events
 - Java block-read method(s) in the task-01 module
 - Timestamp assignment per chunk, gap/overrun detection, stats
 - Removal of the throwaway `ScsAudioProbe` (replaced by this source plus a small diagnostics component)
@@ -67,11 +70,12 @@ Every later audio consumer (resampler, VAD, ASR, recorder, association) takes `I
 | `SCS-Unity-Project/Assets/SCS/Android/Audio/GlassesAudioSource.cs` | create | Device implementation (`#if UNITY_ANDROID && !UNITY_EDITOR`) |
 | `SCS-Unity-Project/Assets/SCS/Android/Audio/GlassesAudioSourceEditorStub.cs` | create | Editor stub: reports "unavailable in Editor", emits nothing |
 | `SCS-Unity-Project/Assets/SCS/Android/Audio/AudioChunkAssembler.cs` | create | Pure logic: frame index + mapping → `AudioChunk` timestamps, gap detection (testable without Android) |
-| `SCS-Unity-Project/Assets/SCS/Android/Audio/ScsAudioProbe.cs` | delete | Throwaway from task-01 |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Diagnostics/AudioDiagnostics.cs` | create | Feeds stats to the HUD (uses the HUD's public API) |
-| `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/src/main/java/io/github/enscrypted/scs/audio/*.java` | modify | Block-read API |
+| `SCS-Unity-Project/Assets/SCS/Android/Audio/ScsAudioProbe.cs` | delete | Throwaway from task-01 (this task depends on task-01) |
+| `SCS-Unity-Project/Assets/SCS/Android/Audio/AudioDiagnostics.cs` | create | Registers stats lines with `HudLines` (Core) and logs a low-rate stats line; stays in `SCS.Android`, so no `SCS.Runtime` reference |
+| `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/src/main/java/io/github/enscrypted/scs/audio/*.java` | modify | Block-read API (created by task-01, which this task depends on) |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/AudioChunkAssemblerTests.cs` | create | EditMode tests |
-| `docs/ai-knowledge/features/audio-pipeline.md` | create | KB doc |
+| `docs/ai-knowledge/features/audio-pipeline.md` | create | KB doc (task-05, which depends on this task, extends it) |
+| `RESEARCH.md` | modify | Sustained-run figures on task-01's evidence row (or a new row) |
 
 If `AudioChunkAssembler` needs no engine types, put it in `SCS.Core` (`Assets/SCS/Core/Audio/`) instead and note it. Task-03 then has to avoid that file name.
 
@@ -80,6 +84,7 @@ If `AudioChunkAssembler` needs no engine types, put it in `SCS.Core` (`Assets/SC
 - `SCS-Unity-Project/Assets/SCS/Core/Audio/Resampler*.cs`, `LevelMeter*.cs`, `EnergyVad*.cs` — tasks 03–04
 - Contract types from `timebase-replay` (propose changes via `manage-contracts`/an adaptation, do not edit silently)
 - HUD internals from `foundations`
+- `SCS-Unity-Project/Assets/SCS/Core/Telemetry/**` — `timebase-replay` code; only call `IEventSink`
 
 ## Implementation Steps
 
@@ -100,7 +105,7 @@ Write `AudioChunkAssembler`: given `(firstFrameIndex, frameCount, mapping)` it p
 
 Write the EditMode tests first:
 - contiguous blocks;
-- a gap;
+- a gap (the next chunk has `discontinuity = true` and exactly one `audio/chunk_gap` event with the right `missing_samples` reaches a recording test sink);
 - a mapping slope ≠ nominal;
 - the mapping updating mid-stream with no timestamp jump beyond the residual;
 - the counter growing past 32 bits (use `long`).
@@ -113,15 +118,16 @@ Add `readInto(float[] dst, long fromFrame, int maxFrames)`, returning frames cop
 ### Step 4: `GlassesAudioSource`
 `Start()` asks task-01's capture to start (after permission and XREAL session, per the `foundations` lifecycle). The per-frame `Update`/tick does one `readInto` call into a preallocated array, assembles the chunk, and raises or enqueues it per the contract. The mapping is refreshed at a low rate. `Stop()`, plus pause/resume handling. The Editor stub implements the same interface and reports unavailable. No allocations in the tick; prove it with the Profiler's GC Alloc column in a development build, or by reasoning plus a test that the tick path reuses buffers.
 
-### Step 5: Diagnostics
-`AudioDiagnostics` shows effective sample rate (frames per BOOTTIME second over a window), gap count, overrun count, latest mapping residual and capture-latency summary on the HUD, and logs a stats line at a low rate under `SCS.Audio`.
+### Step 5: Diagnostics and events
+Wire the assembler's gap output to `IEventSink` (`audio/chunk_gap`), using the sink the composition root provides (a null sink when none is set). `AudioDiagnostics` registers HUD lines through `HudLines` showing effective sample rate (frames per BOOTTIME second over a window), gap count, overrun count, latest mapping residual and capture-latency summary on the HUD, and logs a stats line at a low rate under `SCS.Audio`.
 
 ### Step 6: Device long run
 Build, install (ask first) and launch. Run with the XREAL session and Eye capture active for an owner-chosen sustained duration. Record from logs (text only):
 - effective rate vs 48 000;
 - total gaps and overruns;
 - residual summary;
-- timestamp monotonicity checks.
+- timestamp monotonicity checks;
+- the longest main-thread frame time observed, and the ring capacity chosen to cover it (see Risks).
 
 If gaps appear, tune buffer sizes and reader priority, and record each change. Plan kill criterion 2 applies if gaps persist.
 
@@ -130,7 +136,7 @@ Write `docs/ai-knowledge/features/audio-pipeline.md`: architecture of the captur
 
 ## Testing
 
-- [ ] EditMode `AudioChunkAssemblerTests` (contiguous, gap, overlap, slope, mapping update, long counters) pass — results XML parsed, total > 0 (rung 2)
+- [ ] EditMode `AudioChunkAssemblerTests` (contiguous, gap with `discontinuity` and one `audio/chunk_gap` event, overlap, slope, mapping update, long counters) pass — results XML parsed, total > 0 (rung 2)
 - [ ] Batchmode compile clean in Editor and Android build (rung 1)
 - [ ] Device (rung 4): sustained run with XREAL session + Eye capture; zero unexplained gaps/overruns; effective rate and residual summary recorded in `status.md` Artifacts with constraint-2 metadata
 - [ ] Test data: synthetic in EditMode; live audio on device, not saved
@@ -170,6 +176,10 @@ Write `docs/ai-knowledge/features/audio-pipeline.md`: architecture of the captur
 
 - Open: does `AudioChunk` carry interleaved stereo or planar? Provisional: whatever the contract says; keep stereo here, downmix in task-03.
 - Open: chunk delivery as event vs queue? Provisional: follow the `timebase-replay` contract (`ISampleSource<AudioChunk>` with `Drain` on the main thread and pooled buffers returned by the consumer) and the replay source's pattern, for symmetry.
-- Open (contract open question 4): does `AudioChunk` need a discontinuity flag for gaps and route changes? Provisional: yes, set on the first chunk after a gap or route change, and recorded through the contract change protocol (`manage-contracts`, or an adaptation if the contract is already code). Also set the contract's `time_quality` field to indicate an `AudioTimestamp`-derived time vs arrival-time fallback.
+- Settled: `AudioChunk.discontinuity` is in the `sensor-samples` contract (set on the first chunk after a gap or route change). Also set the contract's `time_quality` field to indicate an `AudioTimestamp`-derived time vs arrival-time fallback.
 - Risk: IL2CPP stripping of JNI targets. Mitigation: `[Preserve]`/`link.xml` per constraint 10; test in a release-config build too.
-- Risk: frame hitches starve the pull, which shows up as overruns in the Java ring buffer. Mitigation: ring buffer sized for several hundred milliseconds of headroom (a capacity choice, not a latency target), measured.
+- Risk: the main thread drains once per frame, so a frame hitch (scene load, GC, shader compile) starves the pull and shows up as overruns in the Java ring buffer. Mitigation: the ring capacity must cover the worst main-thread hitch observed in the device long run (Step 6 records the longest frame time seen and the capacity chosen against it; a capacity choice, not a latency target). Alternative, recorded as a later option: let a worker thread (for example the resampler/ASR worker) drain the Java side instead of the main thread.
+
+## Conflict Avoidance Notes
+
+- Flat plan (ROADMAP section 3, convention 10): this task modifies task-01's Java files, deletes `ScsAudioProbe.cs` and edits `RESEARCH.md` after task-01 (dependency). task-05 later extends `audio-pipeline.md` and `RESEARCH.md`; it depends on this task, so they never run in parallel.

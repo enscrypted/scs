@@ -12,7 +12,7 @@
 
 ## Objective
 
-Write the audio front end that every speech model expects. Downmix the glasses' stereo to mono, then decimate 48 kHz to 16 kHz with a streaming polyphase FIR low-pass filter designed by the windowed-sinc method. Output timestamps are corrected for the filter's group delay. It lives in engine-free `SCS.Core`, allocates nothing per chunk, and is proven by EditMode tests that *measure* the filter.
+Write the audio front end that every speech model expects. Downmix the glasses' stereo to mono, then decimate 48 kHz to 16 kHz with a streaming polyphase FIR low-pass filter designed by the windowed-sinc method. Output timestamps are corrected for the filter's group delay. This block is the **only** place that correction is applied (ROADMAP section 4); `asr-integration` `phase-2/task-04-transcript-model` verifies it and never re-applies it. It lives in engine-free `SCS.Core`, allocates nothing per chunk, and is proven by EditMode tests that *measure* the filter.
 
 ## Why it matters
 
@@ -34,7 +34,8 @@ Candidate streaming ASR engines and VADs work on 16 kHz mono (RESEARCH.md stack 
 - Field test: the two glasses channels are identical for speech (correlation 1.0000; RESEARCH.md). Downmix = average of the channels. Still compute a cheap per-chunk divergence measure (e.g. the energy of L−R relative to L+R). Log a warning through the log facade if it exceeds a threshold set in this task, so a firmware change that makes the channels differ is visible rather than assumed away.
 - `SCS.Core` has `noEngineReferences: true` (roadmap section 2, rule 4): plain C# arrays/`Span<T>`, no `UnityEngine` types.
 - Input: `AudioChunk` per `../../timebase-replay/contracts/sensor-samples.md` (first-sample BOOTTIME timestamp, rate, channels). Output: 16 kHz mono chunks with corrected first-sample timestamps (same chunk type).
-- The design-check script runs in the repo's Python venv (`tools/eval/.venv`, DEV_SETUP section 10). scipy 1.18.1 and numpy 2.5.5 were current on 2026-12-24; re-check at execution and install the then-current versions in the venv, never globally.
+- The design-check script runs in the repo's Python venv (`tools/eval/.venv`, DEV_SETUP section 10). Dependencies go into `tools/eval/requirements.txt` (created by `timebase-replay` `phase-2/task-03-clock-domain-probe`; this task adds scipy if absent). scipy 1.18.1 and numpy 2.5.5 were current on 2026-12-24; re-check at execution and pin the then-current versions, never install globally. Record scipy's license (BSD-3-Clause) in `RESEARCH.md` only if it is new to the repo (convention 9; it is a dev-time tool, not shipped).
+- Input timestamps come from task-02's fitted `AudioTimestamp` mapping, so an input chunk's real ns-per-sample can differ slightly from 1/48 000 s. The resampler therefore derives each output chunk's first-sample time **from its own input chunk's timestamp**, never by accumulating a nominal 62 500 ns per output sample across chunks.
 - Specification (owner confirms in Step 1, as *design parameters*, not measurements): passband edge, stopband edge (≤ 8 kHz, the new Nyquist), minimum stopband attenuation, maximum passband ripple. The tests check the designed filter against them.
 
 ## Before You Start
@@ -52,7 +53,8 @@ Candidate streaming ASR engines and VADs work on 16 kHz mono (RESEARCH.md stack 
 - `Downmixer` with divergence check
 - `FirDesign` (windowed-sinc with Kaiser window, computed in C# at init) and `PolyphaseDecimator` (streaming, state across chunks)
 - `Resampler48To16` composing them, with timestamp correction
-- `tools/audio/design_fir.py`: designs the same filter with scipy, prints its measured response and writes reference coefficients/response for comparison; documented, not used at runtime
+- `tools/audio/design_fir.py`: designs the same filter with scipy, prints its measured response and generates a small C# test-data file with the reference coefficients; documented, not used at runtime
+- Discontinuity handling: an input chunk with `discontinuity = true` resets the decimator history and sets the flag on the next output chunk
 - EditMode tests
 
 ### Out
@@ -68,9 +70,12 @@ Candidate streaming ASR engines and VADs work on 16 kHz mono (RESEARCH.md stack 
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/PolyphaseDecimator.cs` | create | Streaming, preallocated history |
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/Resampler48To16.cs` | create | Composition + timestamp correction |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/ResamplerTests.cs` | create | |
-| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/SignalGenerators.cs` | create | Test helpers (sines, sweeps, noise) — reused by task-04 |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/SignalGenerators.cs` | create | Test helpers (sines, sweeps, noise); task-04 reads them without modifying |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/FirReferenceCoefficients.cs` | create (generated) | Written by `design_fir.py` (C# 9 static array, a few KB of text); its `.meta` comes from the import (constraint 6). No file I/O in tests |
 | `tools/audio/design_fir.py` | create | Design check script |
-| `tools/audio/README.md` | create | How to run the script |
+| `tools/audio/README.md` | create | How to run the script and regenerate the fixture |
+| `tools/eval/requirements.txt` | modify | Add scipy (and numpy if absent) at versions looked up at execution |
+| `docs/ai-knowledge/features/audio-dsp.md` | create | KB doc for the DSP front end (task-04, which depends on this task, extends it) |
 
 ### Do NOT Modify
 
@@ -93,12 +98,12 @@ Explain the four concepts with a picture. Use the spectrum of 48 kHz audio, the 
 `tools/audio/design_fir.py`:
 - design the filter with `scipy.signal.firwin` (Kaiser window, parameters from Step 1);
 - report tap count, measured passband ripple, stopband attenuation and group delay from `scipy.signal.freqz`;
-- write the coefficients to stdout/JSON under `artifacts/` (gitignored).
+- write the coefficients to `artifacts/` (gitignored) and generate `FirReferenceCoefficients.cs` for the EditMode test.
 
 Show the owner the printed response numbers. These are *design* numbers, so they are fine to quote.
 
 ### Step 3: `FirDesign` in C#
-Implement windowed-sinc + Kaiser (the Bessel I0 series), normalized to unity DC gain. Test: coefficients match the scipy output within a tolerance. The test reads a small committed fixture of reference coefficients that the script wrote; the fixture is text, a few KB. Also test that the taps are symmetric (linear phase).
+Implement windowed-sinc + Kaiser (the Bessel I0 series), normalized to unity DC gain. Test: coefficients match the scipy output within a tolerance. The test compares against `FirReferenceCoefficients.cs`, the generated fixture (text, a few KB) that the script wrote in Step 2. Also test that the taps are symmetric (linear phase).
 
 ### Step 4: `PolyphaseDecimator`
 Streaming decimation by 3 with a preallocated history buffer that holds state across chunk boundaries, for any chunk length, including lengths not divisible by 3. Show the indexing on a small worked example in the explanation.
@@ -119,17 +124,19 @@ Feed generated sines (from `SignalGenerators`) through the full resampler and me
 
 `t_out(k) = t_in(3k) − groupDelay`
 
-All in integer nanoseconds with exact rational arithmetic, never accumulated floats. Tests:
+where `t_in(i)` is computed from the input chunk that contains sample *i*: that chunk's first-sample timestamp plus the in-chunk offset times the chunk's ns-per-sample. Each output chunk's first timestamp is therefore anchored to its own input chunk, so a fitted (non-nominal) input slope never accumulates error. The group delay is applied here exactly once. Use integer nanoseconds and exact rational arithmetic for the offsets; never accumulate floats. Tests:
 - a step or impulse input shows the output peak at the corrected time;
-- chunk-to-chunk output timestamps are continuous (next first-sample time = previous first + n × 62 500 ns at 16 kHz);
+- **nominal-slope input** (synthetic chunks stamped at exactly 1/48 000 s per sample): chunk-to-chunk output timestamps are continuous (next first-sample time = previous first + n × 62 500 ns at 16 kHz);
+- **fitted-slope input** (synthetic chunks stamped with a slope slightly off nominal): every output chunk's first timestamp matches the value computed from its own input chunk, within integer rounding, and no drift grows over a long run;
+- a `discontinuity` input chunk resets the history and flags the next output chunk;
 - divergence is reported for synthetic unequal channels.
 
 ### Step 7: Wrap up
-Run all EditMode tests via `tools/unity/run-tests.sh EditMode`, and add a section to the KB doc `features/audio-pipeline.md` (created in task-02). If task-02 is not merged yet, create the doc's DSP section as a new file `docs/ai-knowledge/features/audio-dsp.md` and note it.
+Run all EditMode tests via `tools/unity/run-tests.sh EditMode`, and create the KB doc `docs/ai-knowledge/features/audio-dsp.md` (this task owns it; `features/audio-pipeline.md` belongs to tasks 02 and 05, so this task links to it instead of editing it).
 
 ## Testing
 
-- [ ] EditMode `ResamplerTests`: coefficient match, symmetry, polyphase == direct, chunking invariance, passband/stopband/aliasing levels vs spec, impulse timing = group delay, timestamp continuity, divergence detection — XML parsed, total > 0 (rung 2)
+- [ ] EditMode `ResamplerTests`: coefficient match, symmetry, polyphase == direct, chunking invariance, passband/stopband/aliasing levels vs spec, impulse timing = group delay, timestamp continuity (nominal slope) and per-chunk anchoring (fitted slope), discontinuity reset, divergence detection — XML parsed, total > 0 (rung 2)
 - [ ] `tools/audio/design_fir.py` runs in the venv and prints the design response (recorded in `status.md`)
 - [ ] Test data: synthetic signals only
 - [ ] Existing tests still pass
@@ -137,7 +144,7 @@ Run all EditMode tests via `tools/unity/run-tests.sh EditMode`, and add a sectio
 
 ## Documentation / KB Updates
 
-- [ ] DSP section in `docs/ai-knowledge/features/audio-pipeline.md` (or `audio-dsp.md`, see Step 7): filter spec, why linear phase, group-delay correction formula, how to re-run the design script; run `check-kb-index`
+- [ ] Create `docs/ai-knowledge/features/audio-dsp.md`: filter spec, why linear phase, group-delay correction formula (applied once, here), per-chunk timestamp anchoring, how to re-run the design script and regenerate the fixture; run `check-kb-index`
 - [ ] `tools/audio/README.md`
 
 ## Owner Review Checklist
@@ -145,7 +152,7 @@ Run all EditMode tests via `tools/unity/run-tests.sh EditMode`, and add a sectio
 - [ ] The tests measure the filter (levels, timing), not just "it runs"
 - [ ] Timestamp math is integer/rational, with no float drift over long sessions
 - [ ] The hot path allocates nothing; state survives arbitrary chunk sizes
-- [ ] The committed fixture is small text, no audio
+- [ ] The committed fixture is small generated C# text, no audio, with its import-created `.meta`
 - Questions you should be able to answer:
   - Why must the low-pass filter come *before* dropping samples?
   - What sets the number of taps, and what do you trade if you halve it?
@@ -170,4 +177,8 @@ Run all EditMode tests via `tools/unity/run-tests.sh EditMode`, and add a sectio
 
 - **Decision needed first**: the filter specification (Step 1).
 - Open: does the chosen ASR engine resample internally anyway? Provisional: some do (sherpa-onnx accepts other rates). Feeding 16 kHz still avoids hidden work and keeps timestamps under our control; revisit in `asr-integration` if the engine requires something else.
-- Risk: CPU cost on device. Mitigation: polyphase plus modest tap counts; measured as part of `asr-integration` task-06 load test.
+- Risk: CPU cost on device. Mitigation: polyphase plus modest tap counts; measured as part of `asr-integration` `phase-3/task-06-device-load-test`.
+
+## Conflict Avoidance Notes
+
+- Flat plan (ROADMAP section 3, convention 10): task-04 depends on this task; it reads `SignalGenerators.cs` and extends `audio-dsp.md`. Tasks 01–02 own no file this task touches. `tools/eval/requirements.txt` is also extended by task-05, which depends on this task transitively (05 → 04 → 03).

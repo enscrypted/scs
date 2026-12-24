@@ -33,7 +33,7 @@ Short benchmarks run on a cool phone. Captioning runs for a whole conversation w
 
 - Use the bench app's real-time mode with corpus audio looped (the run never idles) and the sampler from task-02; set the sampling interval before running.
 - Conditions to hold and record: on battery (no charger: it heats the phone and confounds thermals), screen on with the bench app in the foreground, ambient room temperature (if a thermometer is available; otherwise "not measured"), phone case on/off, starting thermal status NONE after a recorded cool-down, Wi-Fi on (wireless adb) and adb disconnected or idle during the run.
-- Glasses: attached and showing something only if it does not break the bench app's foreground state (XREAL apps need the foreground on Samsung with Multi Resume off); otherwise record "glasses not attached" — the combined load is `asr-integration` task-06.
+- Glasses: attached and showing something only if it does not break the bench app's foreground state (XREAL apps need the foreground on Samsung with Multi Resume off); otherwise record "glasses not attached" — the combined load is `asr-integration` `phase-3/task-06-device-load-test`.
 - The session length is the owner's choice, recorded in the result file **before** running (no suggested value here).
 
 ## Before You Start
@@ -48,7 +48,7 @@ Short benchmarks run on a cool phone. Captioning runs for a whole conversation w
 
 **In**: a loop mode in the bench app if task-02 lacks one (small change), a run protocol, 2–3 sustained runs (one per configuration), optional Perfetto trace for one run, a drift summary script, a result file.
 
-**Out**: thermal mitigation strategies (adaptive model switching etc.: later plans); in-app load (asr-integration task-06); battery-drain-per-hour figures beyond what the runs directly show (report the battery % change with duration, no extrapolation).
+**Out**: thermal mitigation strategies (adaptive model switching etc.: later plans); in-app load (`asr-integration` `phase-3/task-06-device-load-test`); battery-drain-per-hour figures beyond what the runs directly show (report the battery % change with duration, no extrapolation).
 
 ## File Ownership
 
@@ -64,7 +64,7 @@ Short benchmarks run on a cool phone. Captioning runs for a whole conversation w
 ### Do NOT Modify
 
 - `tools/asr-bench/android/app/src/sherpa/**`, `app/src/moonshine/**` — engine adapters (fix via a defect if needed)
-- `RESEARCH.md` — consolidated in task-06
+- `RESEARCH.md` — decision rows written by phase-4/task-06-engine-decision
 
 ## Implementation Steps
 

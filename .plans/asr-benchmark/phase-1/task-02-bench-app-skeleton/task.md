@@ -8,15 +8,15 @@
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 4 (installs over wireless adb, runs on the S25, results pulled and parsed); no Unity involved
-**Revisit before executing**: none
+**Revisit before executing**: ⚠ the candidate model list and versions (re-check at execution; the license records in Step 0 must match what phase 2 will fetch)
 
 ## Objective
 
-Create a small Kotlin Android app in `tools/asr-bench/android/` that feeds WAV files from app-specific storage through an `AsrEngine` adapter interface at real-time pace or at maximum speed, timestamps every partial/final event, samples thermal status and memory, and writes JSONL results; plus `tools/asr-bench/run-bench.sh` to push inputs, start a run and pull results. A null/echo adapter validates the harness.
+Record the licenses of every engine artifact and model phase 2 will fetch in `RESEARCH.md` (AGENTS.md constraint 4, ROADMAP convention 9), then create a small Kotlin Android app in `tools/asr-bench/android/` that feeds WAV files from app-specific storage through an `AsrEngine` adapter interface at real-time pace or at maximum speed, timestamps every partial/final event, samples thermal status and memory, and writes JSONL results; plus `tools/asr-bench/run-bench.sh` to push inputs, start a run and pull results, and `tools/asr-bench/fetch-bench-models.sh` to fetch engine artifacts from per-engine manifests. A null/echo adapter validates the harness.
 
 ## Why it matters
 
-Engines must be compared on the real phone without Unity in the way: an IL2CPP build per change is slow, and Unity's render loop and GC would blur which costs belong to the engine. This app isolates the engine. The full in-app load test (camera + vision + stereo render + ASR) is `asr-integration` task-06; this app is the controlled baseline it is compared against.
+Engines must be compared on the real phone without Unity in the way: an IL2CPP build per change is slow, and Unity's render loop and GC would blur which costs belong to the engine. This app isolates the engine. The full in-app load test (camera + vision + stereo render + ASR) is `asr-integration` `phase-3/task-06-device-load-test`; this app is the controlled baseline it is compared against.
 
 ## Concepts you will learn
 
@@ -36,11 +36,13 @@ Engines must be compared on the real phone without Unity in the way: an IL2CPP b
 
 ## Context
 
-- Benchmark input: 16 kHz mono WAV prepared by task-01's `prepare_corpus.py`; the JSONL event schema is defined in task-01 Step 3 (`{utt_id, kind, text, t_audio_s, t_wall_ns}` plus run-level records). If task-01 is not merged yet, implement against the schema written in task-01's task.md and adapt.
+- Benchmark input: 16 kHz mono WAV prepared by task-01's `prepare_corpus.py`; the JSONL event schema is defined in task-01 Step 3 (snake_case, integer nanoseconds: `{utt_id, kind, text, t_audio_ns, t_wall_ns}` plus run-level records). If task-01 is not merged yet, implement against the schema written in task-01's task.md and adapt.
 - Device facts: S25 on Android 17, wireless adb (`docs/ai-knowledge/development/device-debugging.md`); `adb install` requires the owner's OK each time (AGENTS.md constraint 12). Keep the screen on during runs (`FLAG_KEEP_SCREEN_ON`); Samsung battery management may kill background work.
 - Privacy: the bench app never records audio; it only reads pushed files. Results contain recognized text of corpus utterances — consenting/scripted or licensed material only; result files with transcripts stay outside git, only summaries are committed.
 - Use Android Studio and its SDK from DEV_SETUP (never Unity's bundled SDK for this project). Look up the current AGP/Kotlin/Gradle versions that Android Studio proposes at execution and record them.
 - Engines are added as separate adapters (task-03, task-04), ideally as separate Gradle product flavors, because each bundles its own native libraries.
+- Licenses before dependencies: this task owns `RESEARCH.md` in phase 1 and records **all** phase-2 candidates before phase 2 starts, so tasks 03 and 04 (same phase) never edit it. Candidates as of 2026-12-24: sherpa-onnx v2.0.4 release AAR (`sherpa-onnx-2.0.4.aar`; the static-ORT variant `sherpa-onnx-static-link-onnxruntime-2.0.4.aar`), Apache-2.0; English streaming Zipformer models `sherpa-onnx-streaming-zipformer-en-2023-06-26`, `…-en-2023-02-21`, the 20M English model (exact name from the model page) — each per its model card; excluded: `…-en-2023-06-21` (unverified GigaSpeech terms) and "kroko" models (license "other"); Moonshine `ai.moonshine:moonshine-voice` 0.1.6 (Maven Central), MIT code, English Tiny/Small/Medium streaming models MIT (non-English models non-commercial: excluded); Silero VAD v6.3 (MIT) if task-03 compares endpointing with VAD; Vosk only if the owner wants the optional baseline (GitHub release v0.3.50 vs RESEARCH.md's Maven 0.3.75: re-check).
+- One fetch tool for the bench app (ROADMAP convention 6): `tools/asr-bench/fetch-bench-models.sh` reads per-engine manifests `tools/asr-bench/models/{engine}.manifest.json` (snake_case: `name`, `version`, `url`, `sha256`, `license`, `dest`); task-03 and task-04 each create only their own manifest. The app's model tool `tools/models/fetch-models.sh` (created by `asr-integration`) is separate.
 
 ## Before You Start
 
@@ -52,7 +54,7 @@ Engines must be compared on the real phone without Unity in the way: an IL2CPP b
 
 ## Scope
 
-**In**: Gradle project (wrapper committed: the wrapper jar is a small binary, mention it in the PR), `AsrEngine` interface, WAV reader, real-time/max-speed feeder, event recorder, thermal/memory sampler, JSONL writer, run summary record (device fingerprint, app version, engine id, config), null/echo adapter, `run-bench.sh`, README section.
+**In**: license records in `RESEARCH.md` for every phase-2 artifact (Step 0); Gradle project (wrapper committed: the wrapper jar is a small binary, mention it in the PR), `AsrEngine` interface, WAV reader, real-time/max-speed feeder, event recorder, thermal/memory sampler, JSONL writer, run summary record (device fingerprint, app version, engine id, config), null/echo adapter, `run-bench.sh` with `--models-dir` and `--config`, `fetch-bench-models.sh`, README section.
 
 **Out**: real engines (task-03/04); audio capture from a microphone; any UI beyond a status text; Unity.
 
@@ -72,17 +74,23 @@ Engines must be compared on the real phone without Unity in the way: an IL2CPP b
 | `tools/asr-bench/android/app/src/main/java/.../DeviceSampler.kt` | create | Thermal status/headroom, PSS |
 | `tools/asr-bench/android/app/src/main/java/.../BenchActivity.kt` | create | Reads intent extras, runs on a background thread |
 | `tools/asr-bench/android/app/src/nullEngine/java/.../NullEngine.kt` | create | Echo adapter |
-| `tools/asr-bench/run-bench.sh` | create | push / start / wait / pull |
+| `RESEARCH.md` | modify | Stack-table rows for every phase-2 artifact and model (name, version, license, source URL, training-data note, check date, GPL-3.0 compatibility), written before phase 2 |
+| `tools/asr-bench/run-bench.sh` | create | `run-bench.sh --corpus <dir> --flavor <engine> --mode realtime|maxspeed [--models-dir <dir>] [--config <file>]`: `mkdir -p` of the app's external files dir on the device, push / start / wait / pull |
+| `tools/asr-bench/fetch-bench-models.sh` | create | Reads `tools/asr-bench/models/{engine}.manifest.json`, downloads to the gitignored models dir, verifies SHA-256, refuses entries whose license is not recorded in RESEARCH.md |
 | `tools/asr-bench/android/README.md` | create | "Running on the phone": build, install, run, results, cool-down stub |
 | `tools/asr-bench/android/.gitignore` | create | Gradle `build/` dirs, local files, and `app/libs/*.aar` (engine AARs are fetched, never committed); root `.gitignore` is owned by task-01 in this phase |
 
 ### Do NOT Modify
 
 - `tools/eval/**`, `tools/asr-bench/corpus/**`, `tools/asr-bench/scripts/**`, `tools/asr-bench/prepare_corpus.py` — owned by phase-1/task-01-corpus-and-metrics (same phase)
+- `tools/asr-bench/models/*.manifest.json` — created by phase-2 tasks (one per engine)
 - `tools/asr-bench/README.md`, `.gitignore` — owned by phase-1/task-01-corpus-and-metrics (same phase); link to `android/README.md` from it later (task-06 or a later edit)
 - `SCS-Unity-Project/**`
 
 ## Implementation Steps
+
+### Step 0: Licenses before anything is fetched
+With the owner, re-check the current sherpa-onnx release, its English streaming model list and model cards, and the Moonshine Maven artifact and model licenses (and Vosk only if the owner wants the baseline). Add one `RESEARCH.md` stack-table row per artifact and model: name, version, license, source URL, training-data note, check date (from `date`), GPL-3.0 compatibility; mark the excluded models and why. Explain why this happens before any code (AGENTS.md constraint 4; the demo APK will be distributed, ROADMAP D13) and why one task records both engines (two phase-2 tasks must not edit the same file). Alternative rejected: per-engine license files consolidated later (records would land after the fetch).
 
 ### Step 1: Why a separate app, and the project skeleton
 Explain the isolation argument and what the in-app test adds later. Create the Gradle project with Android Studio's empty-activity template (no Compose needed), package `io.github.enscrypted.scs.asrbench`, minSdk 29, targetSdk as Android Studio proposes; commit the wrapper. Declare all three flavors now and apply `sherpa.gradle.kts` / `moonshine.gradle.kts` (empty stubs) from `app/build.gradle.kts`, so the two engine tasks in phase 2 can run in either order without touching the same file. Build with `./gradlew assembleNullEngineDebug`. Alternative rejected: an Android instrumentation test as the harness (more ceremony, harder to run long sessions).
@@ -96,33 +104,38 @@ Feeder splits audio into fixed chunks (configurable size), in real-time mode sle
 ### Step 4: Sampler, results and run summary
 `DeviceSampler` samples thermal status, headroom and PSS on a timer into run-level JSONL records. `ResultWriter` writes one JSONL per run plus a summary record (Build fingerprint via `Build.FINGERPRINT`, app version, engine id and config, mode, chunk size, battery level, charging state). Keep the screen on. Explain why charging state matters for thermals.
 
-### Step 5: Null adapter and `run-bench.sh`
-Null adapter emits a partial after each chunk and a final at utterance end, echoing chunk counts. `run-bench.sh <corpus-dir> <engine-flavor> <mode>`: checks `adb devices`, pushes corpus (and later models), asks before install, starts via `am start` with extras, waits for a done marker file, pulls results into `artifacts/asr-bench/<run-id>/` (`artifacts/` is already gitignored). Then summarize with task-01's `report.py`.
+### Step 5: Null adapter, `run-bench.sh` and `fetch-bench-models.sh`
+Null adapter emits a partial after each chunk and a final at utterance end, echoing chunk counts. `run-bench.sh --corpus <dir> --flavor <engine> --mode <mode> [--models-dir <dir>] [--config <file>]`: checks `adb devices`, `adb shell mkdir -p` the app's external files directory (`adb push` needs it to exist; it is normally created when the app first runs), pushes the corpus and, when given, the models directory and the config file, asks before install, starts via `am start` with extras (config path, mode), waits for a done marker file, pulls results into `artifacts/asr-bench/<run-id>/` (`artifacts/` is already gitignored). Then summarize with `python -m scs_eval report`. `fetch-bench-models.sh <engine>` reads that engine's manifest, downloads, verifies SHA-256 and refuses an entry whose name is missing from RESEARCH.md; test it with a tiny local manifest pointing at a file served from a temp dir.
 
 ## Testing
 
 - [ ] Kotlin unit tests (JVM, `./gradlew testNullEngineDebugUnitTest`) for WavReader header parsing and Feeder pacing math (with a fake clock)
 - [ ] Device run (rung 4): null adapter over a few corpus files in real-time mode: wall duration ≈ audio duration is checked from the JSONL (report the measured difference, do not assert a tolerance you made up); events monotonic; `scs_eval` parses the file
 - [ ] Max-speed run completes and reports RTF for the null adapter (a harness overhead baseline)
+- [ ] `run-bench.sh` with `--models-dir` and `--config` pushes both (checked with `adb shell ls` on the app directory); `fetch-bench-models.sh` verifies a checksum and fails on a wrong one
+- [ ] RESEARCH.md rows exist for every artifact listed in Context (reviewer check; licensing is a risk area)
 - [ ] `pre-commit-check` passes; no APKs or results committed
 
 ## Documentation / KB Updates
 
 - [ ] `tools/asr-bench/android/README.md` (commands, where results land, cool-down protocol stub for task-05)
+- [ ] `RESEARCH.md` stack-table rows (Step 0)
 - [ ] No KB doc yet (task-06 writes `asr-engine.md`); write "No KB update required" in status if unchanged
 
 ## Owner Review Checklist
 
 - [ ] The app requests no permissions it does not need (`aapt2 dump permissions` output in the review)
+- [ ] Every phase-2 artifact and model has a RESEARCH.md row with license and check date, written before anything is fetched
 - [ ] Pacing code uses the monotonic clock only
 - [ ] The adapter interface is small enough that both real engines fit it
 - [ ] Questions you should be able to answer: Why benchmark outside Unity first? What is the difference between real-time and max-speed runs, and which metric comes from each? Why `elapsedRealtimeNanos` and not `System.currentTimeMillis`? What does thermal headroom predict?
 
 ## Completion Criteria
 
+- [ ] RESEARCH.md license rows for all phase-2 candidates committed
 - [ ] App builds with the wrapper; unit tests pass
 - [ ] Null-adapter real-time and max-speed runs on the S25, pulled and parsed by `scs_eval`
-- [ ] `run-bench.sh` works end to end (install step asked for)
+- [ ] `run-bench.sh` (incl. `--models-dir`, `--config`) and `fetch-bench-models.sh` work end to end (install step asked for)
 - [ ] Documentation / KB updates done or explicitly not needed
 - [ ] Changes committed on `task/asr-benchmark/phase-1/task-02-bench-app-skeleton`
 - [ ] `status.md` updated

@@ -4,17 +4,17 @@
 **Phase**: 1
 **Task ID (phase-local)**: task-01
 **Task Path**: phase-1/task-01-corpus-and-metrics
-**Depends On**: None (within the plan); `foundations` merged
+**Depends On**: None (within the plan); `foundations` and `timebase-replay` merged to `master` (the `labels.csv` schema and `tools/eval/requirements.txt`)
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
-**Verification rung required**: 2-equivalent (pytest unit tests pass on the Mac; no Unity involved)
-**Revisit before executing**: ⚠ whether the `audio-capture` task-05 recorder has merged (decides if the glasses subset is recorded now or added later)
+**Verification rung required**: 2 (pytest unit tests on the Mac, the Python counterpart of EditMode tests; no Unity involved)
+**Revisit before executing**: ⚠ whether the `audio-capture` `task-05-audio-recording-and-av-sync` recorder has merged to `master` (decides if the glasses subset is recorded now or added later)
 
 What may change: if the recorder is not available, the glasses scripted subset is specified but recorded later; the WER threshold is still set now.
 
 ## Objective
 
-Create the shared Python evaluation package `tools/eval/scs_eval/` (text normalization, WER, latency metrics, distribution reporting, a results template with constraint-2 metadata) and define the benchmark corpus (manifest format, original scripts, onset labelling format, noise mixing).
+Extend the project's single Python package `tools/eval/scs_eval/` (created by `timebase-replay` `phase-2/task-03-clock-domain-probe`; its `scs_eval.sessions.labels` reader comes from `phase-3/task-04-session-format`) with (text normalization, WER, latency metrics, distribution reporting, a results template with constraint-2 metadata) and define the benchmark corpus (manifest format, original scripts, speech-interval labels in the canonical `labels.csv` format, noise mixing).
 
 ## Why it matters
 
@@ -41,7 +41,10 @@ M1 is "anchored + measured". Every later accuracy and latency claim (this plan, 
 - Owner decisions (2026-12-24): ground truth from **scripted speech** plus **hand-labelled short clips**; test speakers are consenting friends/family or the owner; recordings stay outside git (`<DevDrive>/recordings/`).
 - Glasses audio facts (RESEARCH.md): USB audio input, 2 ch, 48 kHz; channels identical for speech. Benchmark input is 16 kHz mono WAV produced offline (overview Open Questions).
 - Constraint 2 metadata: device model, Android build fingerprint, glasses firmware, XREAL SDK and Control Glasses versions (if glasses used for recording), editor (n/a here), engine + version, model + version/hash, threads, conditions, sample count, median + tail.
-- `m1-evaluation` task-02 will extend this package (placement metrics); keep modules small and named by metric.
+- `m1-evaluation` `task-01-metrics-scripts` will extend this package (placement metrics, an `m1-report` subcommand); keep modules small and named by metric, and keep the module names in the overview's Key Files exact, because that plan references them.
+- `tools/eval/requirements.txt` is created by `timebase-replay` `phase-2/task-03-clock-domain-probe` (ROADMAP convention 5); this task adds its packages to it (jiwer, soundfile, pytest), versions looked up at execution.
+- Labels (ROADMAP convention 3): ground truth uses the canonical speaking-interval schema `labels.csv` defined in `timebase-replay/contracts/session-format.md` (`speaker`, `start_ns`, `end_ns`, optional `script_ref`/`text`, optional `speaker_static`, `notes`). Benchmark corpus files use nanoseconds from file start, declared in the file header; recorded sessions use capture-timebase nanoseconds. This plan defines no label format of its own: an utterance's onset is `start_ns` and its end is `end_ns` of its interval(s).
+- JSON files use `snake_case` keys and integer nanoseconds (ROADMAP convention 4).
 
 ## Before You Start
 
@@ -49,12 +52,13 @@ M1 is "anchored + measured". Every later accuracy and latency claim (this plan, 
 - [ ] This task's `status.md` is not already `in-progress` or `complete` (if it is, investigate first)
 - [ ] Read ROADMAP section 7 (learning-mode gates) — they apply to every step below
 - [ ] Read TECHNICAL_DESIGN "Performance and acceptance" and AGENTS.md constraints 2 and 3
-- [ ] Check whether `audio-capture` task-05 has merged (⚠ above)
-- [ ] Look up current versions of jiwer, numpy, soundfile, pytest (PyPI JSON) before pinning; jiwer 4.0.0 / numpy 2.5.5 / soundfile 0.14.0 were current on 2026-12-24
+- [ ] Check whether `audio-capture` `task-05-audio-recording-and-av-sync` has merged to `master` (⚠ above)
+- [ ] Read the `labels.csv` section of `timebase-replay/contracts/session-format.md` (or its KB doc once merged)
+- [ ] Look up current versions of jiwer, numpy, soundfile, pytest (PyPI JSON) before pinning; jiwer 4.0.0 / numpy 2.5.5 / soundfile 0.14.0 / pytest 9.2.0 were current on 2026-12-24
 
 ## Scope
 
-**In**: metrics package and tests; normalization rules; corpus manifest format and example; 3–5 original conversational scripts; onset label format and a small helper to validate labels; offline preparation script (resample to 16 kHz mono, MUSAN mixing at listed SNRs); results template; owner-set WER threshold recorded.
+**In**: metrics package and tests; normalization rules; a small CLI entry point; corpus manifest format and example; 3–5 original conversational scripts; use of the existing `scs_eval.sessions.labels` reader for the canonical `labels.csv` (a `labels-check` CLI subcommand) and a corpus labels example; offline preparation script (resample to 16 kHz mono, cut recorded sessions into utterance files with their labels re-based to file start, MUSAN mixing at listed SNRs); results template; owner-set WER threshold recorded and committed before any engine is measured.
 
 **Out**: any Android code (task-02); placement/attribution metrics (`m1-evaluation`); downloading datasets into git; a GUI labelling tool (labels are edited as text).
 
@@ -62,26 +66,28 @@ M1 is "anchored + measured". Every later accuracy and latency claim (this plan, 
 
 | File | Action | Notes |
 |------|--------|-------|
-| `tools/eval/requirements.txt` | create | Pinned versions looked up at execution |
-| `tools/eval/scs_eval/__init__.py` | create | Package version string |
+| `tools/eval/requirements.txt` | modify | Created by `timebase-replay` `phase-2/task-03-clock-domain-probe`; add jiwer, soundfile, pytest (versions looked up at execution) |
+| `tools/eval/scs_eval/__init__.py` | modify | Created by `timebase-replay` `phase-2/task-03-clock-domain-probe`; add the package version string if absent |
 | `tools/eval/scs_eval/normalize.py` | create | Versioned normalization rules |
 | `tools/eval/scs_eval/wer.py` | create | WER via jiwer with the normalizer |
 | `tools/eval/scs_eval/latency.py` | create | First-partial, finalization, word emission delay, RTF |
 | `tools/eval/scs_eval/stats.py` | create | Distribution summary (n, median, p90, p95, max) |
 | `tools/eval/scs_eval/report.py` | create | Renders a results Markdown file from JSONL + metadata |
+| `tools/eval/scs_eval/__main__.py` | create | CLI: `python -m scs_eval report …`, `python -m scs_eval wer …`, `python -m scs_eval labels-check …` (later plans add subcommands) |
 | `tools/eval/scs_eval/results_template.md` | create | Constraint-2 metadata block + tables |
 | `tools/eval/tests/test_*.py` | create | pytest tests |
 | `tools/asr-bench/README.md` | create | Corpus, licenses, attribution, how to prepare |
 | `tools/asr-bench/corpus/manifest.example.json` | create | Format example only (no real paths) |
 | `tools/asr-bench/scripts/*.txt` | create | Original scripts (written for this project) |
 | `tools/asr-bench/prepare_corpus.py` | create | Resample/mix into the device-ready layout |
-| `tools/asr-bench/onsets.example.csv` | create | Onset label format |
-| `.gitignore` | modify | Ignore `tools/asr-bench/corpus/*` except the example, and `tools/asr-bench/models/*` except `fetch-*.sh` and `*.sha256` (engine artifacts and weights for phase 2), so phase-2 tasks need no root `.gitignore` edits |
+| `tools/asr-bench/corpus/labels.example.csv` | create | Example of the canonical `labels.csv` for a corpus file (header declares nanoseconds from file start) |
+| `.gitignore` | modify | Ignore `tools/asr-bench/corpus/*` except the two examples, and `tools/asr-bench/models/*` except `*.manifest.json` (engine artifacts and weights for phase 2), so phase-2 tasks need no root `.gitignore` edits |
 | `docs/measurements/README.md` | create | What a result file must contain (if absent) |
 
 ### Do NOT Modify
 
-- `tools/asr-bench/android/**`, `tools/asr-bench/run-bench.sh` — owned by phase-1/task-02-bench-app-skeleton
+- `tools/asr-bench/android/**`, `tools/asr-bench/run-bench.sh`, `tools/asr-bench/fetch-bench-models.sh` — owned by phase-1/task-02-bench-app-skeleton
+- `RESEARCH.md` — owned in this phase by phase-1/task-02-bench-app-skeleton (license records); LibriSpeech and MUSAN are already recorded there (CC BY 4.0); if anything differs, note it in `tools/asr-bench/README.md` and this task's `status.md`, and phase-4/task-06-engine-decision reconciles RESEARCH.md
 - `SCS-Unity-Project/**` — not touched by this plan
 
 ## Implementation Steps
@@ -93,22 +99,23 @@ Write the definitions into `tools/asr-bench/README.md` before code: WER (with no
 Implement `normalize.py` (lowercase, strip punctuation, collapse whitespace, a small explicit number/contraction table, version constant) and `wer.py` using jiwer 4.0.0 on normalized text, returning substitutions/deletions/insertions too. Show the tests first (identical, empty hypothesis, empty reference handling, punctuation-only differences). Explain why normalization is part of the metric. Alternative rejected: Whisper-style English normalizer as a dependency (heavier, less transparent for learning; can be compared later).
 
 ### Step 3: Latency and distribution code
-`latency.py` consumes the JSONL event schema that task-02 writes (define the schema here as a docstring + example: `{utt_id, kind: partial|final, text, t_audio_s, t_wall_ns}`), joined with onset labels. `stats.py` returns n, median, p90, p95, max using one stated percentile method. Tests with hand-built event streams. Explain audio time vs wall time and why both are recorded.
+`latency.py` consumes the JSONL event schema that task-02 writes (define the schema here as a docstring + example, snake_case with integer nanoseconds: `{utt_id, kind: partial|final, text, t_audio_ns, t_wall_ns}`), joined with the utterance's `labels.csv` interval(s) (`start_ns` = onset, `end_ns` = end; nanoseconds from file start). `stats.py` returns n, median, p90, p95, max using one stated percentile method. Tests with hand-built event streams. Explain audio time vs wall time and why both are recorded.
 
-### Step 4: Corpus format, scripts and onset labels
-Write `manifest.example.json` (utterance id, subset `librispeech|glasses-scripted|mixed`, relative audio path under a corpus root, reference text, speaker pseudonym, recording session id, license/attribution, SNR if mixed). Write 3–5 original short conversational scripts (turn-taking, numbers, names, fillers) — original text, no copyrighted material. Define `onsets.example.csv` (utt_id, onset_s, end_s, labeller, notes) and a validator. Explain why pseudonyms and no audio in git (constraint 3).
+### Step 4: Corpus format, scripts and labels
+Write `manifest.example.json` (snake_case: `utt_id`, `subset` `librispeech|glasses-scripted|mixed`, relative audio path under a corpus root, relative `labels` path, reference text, speaker pseudonym, recording session id, license/attribution, SNR if mixed). Write 3–5 original short conversational scripts (turn-taking, numbers, names, fillers) — original text, no copyrighted material. Write `labels.example.csv` in the canonical schema (header declaring nanoseconds from file start; `script_ref` points at the script line; labeller recorded in `notes`) and implement the reader/validator (`labels.py`, or reuse `timebase-replay`'s). Hand-labelled clips only need the intervals the owner labels; LibriSpeech utterances without hand labels get no onset and are excluded from first-partial latency (they still count for WER and finalization relative to file end, reported as a separate, clearly labelled metric). Explain why pseudonyms and no audio in git (constraint 3).
 
 ### Step 5: Preparation script
-`prepare_corpus.py`: select a LibriSpeech test-clean subset by a fixed seed and list, convert glasses recordings to 16 kHz mono (document the resampler and that channels are identical, so averaging is safe), mix MUSAN noise/babble at listed SNRs (state the SNR definition), write the device-ready layout plus manifest. Paths come from arguments (corpus root on `<DevDrive>`), never hard-coded. Explain SNR mixing math.
+`prepare_corpus.py`: select a LibriSpeech test-clean subset by a fixed seed and list, cut recorded glasses sessions into one WAV per scripted utterance using the session's `labels.csv` (capture-timebase nanoseconds), re-basing each interval to nanoseconds from the new file's start (offset = the file's first sample capture time), convert to 16 kHz mono (document the resampler and that channels are identical, so averaging is safe), mix MUSAN noise/babble at listed SNRs (state the SNR definition), write the device-ready layout plus manifest. Paths come from arguments (corpus root on `<DevDrive>`), never hard-coded. Explain SNR mixing math.
 
 ### Step 6: Results template and threshold
-`results_template.md` with all constraint-2 fields and per-subset tables; `report.py` fills it. Ask the owner to set the **WER threshold for the glasses scripted subset** (kill criterion) and record it, with the date, in `tools/asr-bench/README.md` and in this task's `status.md` Artifacts (task-06 copies it into the overview Decisions table). Do not suggest a number.
+`results_template.md` with all constraint-2 fields and per-subset tables; `report.py` fills it. Ask the owner to set the **WER threshold for the glasses scripted subset** (kill criterion) and record it, with the date, in `tools/asr-bench/README.md` and in this task's `status.md` Artifacts (task-06 copies it into the overview Decisions table). It must be committed before any engine run in phase 2 (tasks 03/04 check this). Do not suggest a number.
 
 ## Testing
 
 - [ ] `tools/eval/.venv/bin/python -m pytest tools/eval/tests` passes; report counts (maps to Verification Strategy line 1)
 - [ ] `prepare_corpus.py --selftest` (synthetic tones/noise generated in a temp dir) produces the expected layout and SNR within numeric tolerance
-- [ ] Manifest example and onset example validate with the validator
+- [ ] Manifest example and `labels.example.csv` validate (`python -m scs_eval labels-check`)
+- [ ] Label re-basing test: a synthetic session `labels.csv` cut into utterance files yields intervals that start at the expected nanosecond offsets
 - [ ] `git status` shows no audio or dataset files; `pre-commit-check` passes
 
 Test data: synthetic signals generated in tests; no recordings needed.
@@ -117,7 +124,7 @@ Test data: synthetic signals generated in tests; no recordings needed.
 
 - [ ] `tools/asr-bench/README.md` (definitions, corpus, licenses, attribution lines for LibriSpeech and MUSAN)
 - [ ] `docs/measurements/README.md` if absent (what every result file contains)
-- [ ] Add LibriSpeech/MUSAN usage to RESEARCH.md evaluation-data row if anything differs from what it records
+- [ ] RESEARCH.md is not edited here (owned by task-02 in this phase); any dataset-license difference is noted for task-06
 - [ ] If KB files change, run `check-kb-index`
 
 ## Owner Review Checklist
@@ -131,8 +138,8 @@ Test data: synthetic signals generated in tests; no recordings needed.
 ## Completion Criteria
 
 - [ ] `scs_eval` modules and tests exist and pass
-- [ ] Corpus format, scripts, onset format and preparation script exist and self-test
-- [ ] WER threshold for the glasses subset recorded by the owner
+- [ ] Corpus format, scripts, labels reader/example and preparation script exist and self-test
+- [ ] WER threshold for the glasses subset recorded by the owner and committed
 - [ ] Documentation / KB updates done or explicitly not needed
 - [ ] Changes committed on `task/asr-benchmark/phase-1/task-01-corpus-and-metrics`
 - [ ] `status.md` updated
@@ -144,5 +151,5 @@ None at block level (the plan's WER kill criterion uses the threshold recorded h
 ## Risks, Open Questions, Decisions Needed
 
 - Owner decision needed: the WER threshold (Step 6).
-- Risk: hand-labelled onsets vary by labeller — record the labeller and label a small subset twice to see the spread (report it, no invented tolerance).
+- Risk: hand-labelled interval boundaries vary by labeller — record the labeller in `notes` and label a small subset twice to see the spread (report it, no invented tolerance).
 - Open: LibriSpeech alignment files from third parties have unclear licenses — provisional: do not use them; hand-label a short subset.

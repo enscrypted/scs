@@ -1,4 +1,4 @@
-# Status: Eye frame preprocessing (YUV → downscaled RGB)
+# Status: Eye frame preprocessing (YUV → downscaled RGBA)
 
 **Current Status**: not-started
 **Review**: —

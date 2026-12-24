@@ -26,6 +26,7 @@ Unity 6.0 standard support ended in October 2026 for Personal users, and 6.3 LTS
 ## Context
 
 - Current: 6000.0.85f2 (2026-11-03), pinned in `ProjectVersion.txt`. Candidate as of 2026-12-24: 6000.3.31f1 (Unity release API, 2026-12-17); re-check the current 6.3 patch at execution time (`https://services.api.unity.com/unity/editor/release/v1/releases`).
+- Why only 6.3 is evaluated: 6000.7 LTS (6000.7.1f1, 2026-12-17, also listed in RESEARCH "Unity versions" and DEV_SETUP section 2) is excluded. It is the newest line, XREAL lists neither 6.3 nor 6.7, and every extra line multiplies the evaluation without evidence that it is needed; 6.3 already gives supported status until December 2027, past the demo. Revisit 6.7 after the demo (ROADMAP section 9, Later).
 - Known facts (RESEARCH, DEV_SETUP 2):
   - 6000.3.26f1+ uses Gradle 9.3.1 / AGP 9.1.1, the same versions 6000.0.85f2 used in the XREAL sample builds (needs `android.uniquePackageNames=false`).
   - A duplicate `libc++_shared.so` may need handling later.
@@ -61,11 +62,13 @@ Unity 6.0 standard support ended in October 2026 for Personal users, and 6.3 LTS
 
 ## File Ownership
 
+Paths in this table are repo-relative. Short paths starting with `Assets/`, `Packages/` or `ProjectSettings/` (in Do NOT Modify and the steps) are relative to `SCS-Unity-Project/`.
+
 | File | Action | Notes |
 |------|--------|-------|
 | `docs/measurements/unity-line-{YYYY-MM-DD}.md` | create | Side-by-side evidence, versions, conditions (constraint 2); date from `date` |
 | `DEV_SETUP.md` | modify | Section 2: decision and reason |
-| `RESEARCH.md` | modify | "Unity versions" table: tested result; also add the TextMeshPro Essentials font license row handed over by phase-2/task-04 (stack table) |
+| `RESEARCH.md` | modify | "Unity versions" table: tested result (the TMP font license row was recorded by phase-1/task-02-build-and-deploy) |
 | `TODO.md` | modify | Check "Decide the Unity line…" with the outcome |
 | `.plans/ROADMAP.md` | modify | D1 status row |
 

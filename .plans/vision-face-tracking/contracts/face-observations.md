@@ -6,7 +6,7 @@
 **Last Updated**: 2026-12-24
 **Source of Truth**: this file (after the plan merges: the `SCS.Core` types and the vision KB doc)
 **Plan**: Vision: faces in Eye frames, tracking, and visual speech activity (vision-face-tracking)
-**Consumed By**: task-02-face-landmarker-bridge (produces, device), task-03-session-face-annotation (produces, Mac `faces.jsonl`), task-04-face-tracker (reads), task-05-visual-speech-activity (reads), captions-anchoring task-02 and task-04 (read)
+**Consumed By**: task-02-face-landmarker-bridge (produces, device), task-03-session-face-annotation (produces, Mac `faces.jsonl`; reads it back through `ReplayFaceObservationSource`), task-04-face-tracker (reads), task-05-visual-speech-activity (reads), `captions-anchoring` `task-02-face-to-world-anchoring` and `task-04-association-v1` (read)
 **Reviewed by**: —
 
 ---
@@ -19,7 +19,7 @@ Defines what one face observation is, for one source Eye frame, regardless of wh
 
 ## Type Definitions
 
-Canonical shape (TypeScript notation per the harness template; the C# types live in `SCS.Core`, engine-free, `System.Numerics` where vectors are needed).
+Canonical shape (TypeScript notation per the harness template; the C# types live in `SCS.Core`, engine-free, `System.Numerics` where vectors are needed). JSON follows the ROADMAP cross-plan conventions (section 3, item 4): `snake_case` keys, all `*_ns` values are JSON integers (int64 values below 2^53), and the C# types use PascalCase names for the same fields.
 
 ```typescript
 /**
@@ -61,6 +61,20 @@ interface NamedPoint {
 
 On disk (Mac annotator, and optionally the device recorder later): one `FaceFrameResult` per line in `faces.jsonl` inside the session directory, sorted by `frame_capture_ns`.
 
+### Session track registration
+
+The faces file is an added session track under the `timebase-replay` `session-format` contract's track-extension rule (readers skip tracks they do not know; a known track with a bad format fails):
+
+| Field | Value |
+|---|---|
+| Track `name` | `faces` |
+| Track `format` | `faces-jsonl-v1` (bump the suffix on any non-additive change to this contract) |
+| File | `faces.jsonl` in the session directory |
+| Written by | `tools/vision/annotate_session.py` (task-03). It registers one `TrackInfo` entry for `faces` in the session's `manifest.json` through `scs_eval.sessions.tracks` (the logic behind `tools/sessions/session_tracks.py`, from `timebase-replay` `phase-3/task-04-session-format`; never by hand-editing the manifest), replacing an existing `faces` entry and never touching other tracks, rewriting the manifest atomically (write a temp file, then rename). The entry records `model_id` and the annotator version. |
+| Read by | `SCS.Replay` `ReplayFaceObservationSource` (task-03), on the replay clock |
+
+Field names inside `TrackInfo` follow the session-format contract as frozen by `timebase-replay` `phase-3/task-04-session-format`; this table only fixes the values.
+
 ---
 
 ## Behavioral Requirements
@@ -89,7 +103,7 @@ On disk (Mac annotator, and optionally the device recorder later): one `FaceFram
    "blendshapes": {"jawOpen": 0.12}, "head_yaw_deg": -8.0}]}
 ```
 
-(Width/height values are placeholders: real values come from `timebase-replay` task-03's measurement. Landmark index shown is illustrative; the authoritative mapping is fixed in task-02.)
+(Width/height values are placeholders: real values come from `timebase-replay` `phase-2/task-03-clock-domain-probe`'s measurement. Landmark index shown is illustrative; the authoritative mapping is fixed in task-02.)
 
 ### Edge Case: no face in a processed frame
 
@@ -104,18 +118,18 @@ On disk (Mac annotator, and optionally the device recorder later): one `FaceFram
 
 | Task or component | Role | Key Files |
 |------|------|-----------|
-| task-02-face-landmarker-bridge | Producer (device) | `Assets/Plugins/Android/ScsVision.androidlib/`, `Assets/SCS/Android/Vision/` |
-| task-03-session-face-annotation | Producer (Mac, `faces.jsonl`) | `tools/vision/annotate_session.py` |
-| task-04-face-tracker | Consumer | `Assets/SCS/Core/Vision/` |
-| task-05-visual-speech-activity | Consumer | `Assets/SCS/Core/Vision/` |
-| captions-anchoring task-02, task-04 | Consumer | `Assets/SCS/Core/Association/`, anchoring code |
+| task-02-face-landmarker-bridge | Producer (device) | `SCS-Unity-Project/Assets/Plugins/Android/ScsVision.androidlib/`, `SCS-Unity-Project/Assets/SCS/Android/Vision/` |
+| task-03-session-face-annotation | Producer (Mac, `faces.jsonl` + manifest entry) and reader | `tools/vision/annotate_session.py`, `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayFaceObservationSource.cs` |
+| task-04-face-tracker | Consumer | `SCS-Unity-Project/Assets/SCS/Core/Vision/` |
+| task-05-visual-speech-activity | Consumer | `SCS-Unity-Project/Assets/SCS/Core/Vision/` |
+| `captions-anchoring` `task-02-face-to-world-anchoring`, `task-04-association-v1` | Consumer | `SCS-Unity-Project/Assets/SCS/Core/Association/`, anchoring code |
 
 ---
 
 ## Verification Approach
 
 - EditMode test parses the example JSON lines into the C# types and round-trips them
-- task-03 validation script checks every line of a `faces.jsonl` against this contract (field presence, ranges, sorted timestamps)
+- task-03 validation script checks every line of a `faces.jsonl` against this contract (field presence, ranges, sorted timestamps, integer `*_ns` values) and that the manifest's `faces` entry has format `faces-jsonl-v1`
 - task-03 parity script compares device-logged and Mac-produced observations for the same recorded frames
 - Review checklist: coordinates normalised to the original frame, capture time used, no identity data
 
@@ -126,6 +140,7 @@ On disk (Mac annotator, and optionally the device recorder later): one `FaceFram
 | Date | Change | Reason | Affected Consumers | Approved By |
 |------|--------|--------|--------------------|-------------|
 | 2026-12-24 | Initial draft | -- | -- | -- |
+| 2026-12-24 | Planning review: JSON conventions stated (snake_case, integer ns); `faces` session track registration (`faces-jsonl-v1`, manifest entry written by the annotator, reader named); exact consumer task paths | Review round 1 | task-03, `captions-anchoring` | lead (planning) |
 
 ---
 

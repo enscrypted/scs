@@ -8,7 +8,7 @@
 **Issue**: none
 **Milestone**: [M1](../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 2 (EditMode) and 5 (owner checks anchor stability on device)
-**Revisit before executing**: ⚠ depends on the clock mapping quality from `timebase-replay` task-03/task-05 (how XREAL frame timestamps map onto `CLOCK_BOOTTIME`, and the `timestampQuality` the frame source reports) and on task-01's conventions and edge check. What may change: if frame times are only `arrival` quality, add a tunable time offset; if task-01 found distortion matters, insert undistortion before the ray step.
+**Revisit before executing**: ⚠ depends on the clock mapping quality from `timebase-replay` `phase-2/task-03-clock-domain-probe` / `phase-3/task-05-xreal-device-sources` (how XREAL frame timestamps map onto `CLOCK_BOOTTIME`, and the `timestampQuality` the frame source reports) and on task-01's conventions and edge check. What may change: if frame times are only `arrival` quality, add a tunable time offset; if task-01 found distortion matters, insert undistortion before the ray step.
 
 ## Objective
 
@@ -28,11 +28,13 @@ M1's core promise is that a caption follows the speaker. The Eye frame is alread
 ## Context
 
 - Task-01 provides `ICameraGeometryProvider` (intrinsics scaled to the frame, camera-from-head transform) and `PinholeCamera.Unproject`.
-- `timebase-replay` provides `PoseSample` (`timeNs`, Unity world axes, `timeQuality`), `TimedRingBuffer<T>` and pose interpolation (`timebase-replay/contracts/sensor-samples.md`, task-02). Use them; do not write a second pose buffer.
-- `vision-face-tracking` provides tracks with IDs (task-04) built from `FaceObservation`s whose landmarks include `eye_left_outer`, `eye_right_outer` and the face `bbox`, normalised to the original frame, top-left origin, plus `frame_capture_ns` (`face-observations` contract). Check the landmark names in the merged KB doc; use an eye-centre pair if the contract has one, otherwise outer eye corners with their own prior.
+- `timebase-replay` provides `PoseSample` (`timeNs`, Unity world axes, `timeQuality`), `TimedRingBuffer<T>` and pose interpolation (`timebase-replay/contracts/sensor-samples.md`, `phase-1/task-02-sample-types-and-buffers`). Use them; do not write a second pose buffer.
+- `vision-face-tracking` provides tracks with IDs (`task-04-face-tracker`) built from `FaceObservation`s whose landmarks include `eye_left_outer`, `eye_right_outer` and the face `bbox`, normalised to the original frame, top-left origin, plus `frame_capture_ns` (`face-observations` contract). Check the landmark names in the merged KB doc; use an eye-centre pair if the contract has one, otherwise outer eye corners with their own prior.
 - The population prior for the chosen eye-landmark distance must come from a cited anthropometric source (for example Dodgson 2004 for interpupillary distance). Record the value used, its source, and that it is an **assumption to tune**, in the KB doc. Never present it as measured on this project.
 - `SCS.Core` is engine-free; anchoring math lives there. A dev-build-only debug overlay in `SCS.Runtime` shows the anchor as a small marker for the rung-5 check, installed with `[RuntimeInitializeOnLoadMethod]` (the same pattern as `LensDimmingReset`), so no scene edit is needed in this task.
 - Hot path rules: no allocations, LINQ or closures in per-frame code (AGENTS.md constraint 10).
+- Pipeline events (ROADMAP section 3, convention 1): this block builds the anchoring stage, so it emits `caption/anchor` events (`x`, `y`, `z` world metres, `visible`; `capture_ns` = the frame timestamp used) through the `IEventSink` interface in `SCS.Core` from `timebase-replay` `phase-4/task-08-pipeline-event-log`, as defined in `timebase-replay/contracts/pipeline-events.md`. The estimator stays pure; a small engine-free emitter receives the sink by constructor. Task-05 supplies the real session sink.
+- Debug output: the overlay's depth/quality lines go to the HUD through the `HudLines` registry in `SCS.Core` (ROADMAP convention 8).
 
 ## Before You Start
 
@@ -57,19 +59,22 @@ M1's core promise is that a caption follows the speaker. The Eye frame is alread
 | `SCS-Unity-Project/Assets/SCS/Core/Anchoring/OneEuroFilter.cs` | create | Scalar filter; a `Vector3` wrapper |
 | `SCS-Unity-Project/Assets/SCS/Core/Anchoring/AnchorSmoother.cs` | create | Per-track smoothing, deadband, max angular speed, hold-then-release on track loss |
 | `SCS-Unity-Project/Assets/SCS/Core/Anchoring/AnchorResult.cs` | create | Track id, world position, capture time, quality flags (pose missing, depth clamped, stale) |
+| `SCS-Unity-Project/Assets/SCS/Core/Anchoring/AnchorEventEmitter.cs` | create | Maps `AnchorResult` to `caption/anchor` events on an injected `IEventSink`; rate-limited (owner-set constant) so the log is not flooded |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Anchoring/AnchorDebugOverlay.cs` | create | Dev builds only (`DEVELOPMENT_BUILD`); marker per anchor; off in release |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/FaceAnchorEstimatorTests.cs` | create | Static-face/rotating-head, stale-pose, missing-pose tests |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/OneEuroFilterTests.cs` | create | Step response, jitter reduction, speed adaptation |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/AnchorSmootherTests.cs` | create | Deadband, rate limit, track loss |
-| `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` | modify | Anchoring section, prior and its source, tuned parameters |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/AnchorEventEmitterTests.cs` | create | Event fields, capture time = frame time, rate limit; uses `MemoryEventSink` (from `timebase-replay` `phase-4/task-08-pipeline-event-log`) |
+| `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` | modify | Anchoring section, prior and its source, tuned parameters (created by task-01; see Conflict Avoidance Notes) |
 
 ### Do NOT Modify
 
-- `SCS-Unity-Project/Assets/SCS/Core/Geometry/**`, `Assets/SCS/XREAL/Runtime/Camera/**` — owned by task-01 (merged; changes need an adaptation note)
-- `SCS-Unity-Project/Assets/SCS/Runtime/Captions/**`, `Assets/SCS/Core/Captions/**` — owned by task-03
+- `SCS-Unity-Project/Assets/SCS/Core/Geometry/**`, `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Camera/**` — owned by task-01 (merged; changes need an adaptation note)
+- `SCS-Unity-Project/Assets/SCS/Runtime/Captions/**`, `SCS-Unity-Project/Assets/SCS/Core/Captions/**` — owned by task-03
 - `SCS-Unity-Project/Assets/SCS/Core/Association/**` — owned by task-04
-- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `Assets/Scenes/**` — owned by task-05
-- Pose buffer and sample types from `timebase-replay` — use, do not change
+- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/M1PipelineContributor.cs`, `SCS-Unity-Project/Assets/Scenes/**` — owned by task-05
+- Pose buffer, sample types and `IEventSink` from `timebase-replay` — use, do not change
+- `TECHNICAL_DESIGN.md`, `RESEARCH.md` — owned by task-05 and task-01 respectively in this plan
 
 ## Implementation Steps
 
@@ -86,14 +91,14 @@ Implement depth from the eye-landmark pixel distance (`fx · prior / pixels`), c
 Implement from the authors' description (cite the page in a comment), scalar first, then a `Vector3` wrapper. Tests: a step input converges; a jittery stationary signal has lower variance after filtering; a fast ramp has less lag with a higher beta. The agent explains how min cutoff and beta change behaviour and what the owner will tune in step 6.
 
 ### Step 5: `AnchorSmoother` and the debug overlay
-Per track: One Euro on the world point, a small angular deadband (as seen from the head) so tiny changes do not move the caption, a maximum angular speed, and on track loss hold the last anchor for an owner-set time and then release. Add `AnchorDebugOverlay` (dev builds only) that draws a small marker at each anchor and shows depth/quality on the debug HUD. It reads tracks and frames through the existing interfaces; it is deleted or superseded when task-05 wires the pipeline.
+Per track: One Euro on the world point, a small angular deadband (as seen from the head) so tiny changes do not move the caption, a maximum angular speed, and on track loss hold the last anchor for an owner-set time and then release. Add `AnchorDebugOverlay` (dev builds only) that draws a small marker at each anchor and registers depth/quality lines with `HudLines`. Then `AnchorEventEmitter`: show the event mapping against the contract, its test with `MemoryEventSink`, and why anchors are rate-limited in the log while the caption itself updates every frame. It reads tracks and frames through the existing interfaces; it is deleted or superseded when task-05 wires the pipeline.
 
 ### Step 6: Owner device check (rung 5) and tuning
 Before the check, the owner writes the acceptance wording into `status.md` (for example "the marker stays on the face while I turn my head left and right at a normal pace"). Then: speaker (consenting person, or a printed face on a stand) stationary; wearer turns their head slowly and briskly, steps sideways, leans in. Tune min cutoff, beta, deadband and the depth clamp with the owner. Record the final values and the qualitative result in the KB doc. If the marker visibly lags during turns even after tuning, that is kill criterion 1 of the plan: stop and report.
 
 ## Testing
 
-- [ ] EditMode: `FaceAnchorEstimatorTests`, `OneEuroFilterTests`, `AnchorSmootherTests` via `tools/unity/run-tests.sh EditMode`, XML parsed (`total > 0`, `failed = 0`) → overview "Anchoring math and latency compensation"
+- [ ] EditMode: `FaceAnchorEstimatorTests`, `OneEuroFilterTests`, `AnchorSmootherTests`, `AnchorEventEmitterTests` via `tools/unity/run-tests.sh EditMode`, XML parsed (`total > 0`, `failed = 0`) → overview "Anchoring math and latency compensation"
 - [ ] Device: dev build with the overlay; logcat shows anchor quality flags; owner rung-5 check against the pre-written acceptance wording → overview "Anchor stability on device"
 - [ ] Existing tests still pass; `pre-commit-check` passes
 - Test data: synthetic poses and faces; for the device check, a consenting person or a printed face. No recording needed; if the owner wants one for later replay, use the `timebase-replay` recorder with consent
@@ -122,12 +127,13 @@ Before the check, the owner writes the acceptance wording into `status.md` (for 
 - [ ] The owner accepts anchor stability against the acceptance wording written before the check (rung 5), or the kill criterion is reported
 - [ ] Tuned parameters and the prior's source recorded in the KB doc
 - [ ] Documentation / KB updates done
+- [ ] `caption/anchor` events emitted through `IEventSink` and covered by `AnchorEventEmitterTests`
 - [ ] Changes committed on `task/captions-anchoring/task-02-face-to-world-anchoring` with the owner's OK
 - [ ] `status.md` updated
 
 ## Kill Criteria
 
-- Plan kill criterion 1: after pose-at-frame-time compensation and tuning, the marker still visibly lags or drifts off a stationary face during head turns beyond the owner's acceptance wording. Stop: revisit the clock mapping (`timebase-replay` task-03/task-05) and geometry (task-01).
+- Plan kill criterion 1: after pose-at-frame-time compensation and tuning, the marker still visibly lags or drifts off a stationary face during head turns beyond the owner's acceptance wording. Stop: revisit the clock mapping (`timebase-replay` `phase-2/task-03-clock-domain-probe`, `phase-3/task-05-xreal-device-sources`) and geometry (task-01).
 
 ## Risks, Open Questions, Decisions Needed
 
@@ -135,3 +141,8 @@ Before the check, the owner writes the acceptance wording into `status.md` (for 
 - Depth errors put the caption at the wrong stereo depth (it can look doubled) — provisional: clamp depth, prefer slightly far over too near; owner check. See [vergence-accommodation conflict](https://en.wikipedia.org/wiki/Vergence-accommodation_conflict) for why depth mismatch is uncomfortable.
 - Face centre choice (bbox centre vs nose/eye landmarks) — provisional: eye-midpoint, offset downward later by the layout rules in task-03.
 - Decision needed from the owner in step 3: depth clamp range; in step 5: hold time after track loss.
+
+## Conflict Avoidance Notes
+
+- `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` was created by task-01; this task depends on task-01 and only adds its anchoring section (ROADMAP convention 10).
+- `AnchorDebugOverlay.cs` created here is later modified (gated or retired) by task-05, which depends on this task.

@@ -8,7 +8,7 @@
 **Issue**: none
 **Milestone**: [M1 one speaker, quiet room](../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 2 (script self-tests and contract validation) and 3 (a PlayMode replay test reads the produced track)
-**Revisit before executing**: ⚠ `timebase-replay` task-04 (session format: how frames are stored — raw YUV, JPEG or Y only — decision D5) and task-02 of this plan (contract changes made at freeze, model file and preprocessing assumptions)
+**Revisit before executing**: ⚠ `timebase-replay` `phase-3/task-04-session-format` (session format: how frames are stored — raw YUV, JPEG or Y only — decision D5; the frozen `TrackInfo` fields and track-extension rule) and task-02 of this plan (contract changes made at freeze, model file and preprocessing assumptions)
 
 What may change: frame decoding in the annotator; whether the parity check can run (needs task-02 merged and a recorded session with device observations logged).
 
@@ -30,9 +30,10 @@ The Editor cannot run the Eye camera or the Android landmarker. Without precompu
 
 ## Context
 
-- Session format and frame storage: `timebase-replay` `contracts/session-format.md` and task-04 (D5). Frames may be stored as raw YUV, per-frame JPEG or Y plane only; the annotator must decode whatever the session holds and apply the same YUV→RGB matrix/range assumption recorded in task-01 (recorded in task-01's `status.md` and the vision KB doc).
-- Python environment: `tools/eval/.venv` (gitignored; DEV_SETUP section 10). Never install globally. Verified 2026-12-24: `mediapipe` 1.5.0 on PyPI (Apache 2.0) ships a `py3-none-macosx_11_0_arm64` wheel; re-check version and wheel availability at execution and record it in RESEARCH.md.
-- Model file: same `face_landmarker.task` and SHA-256 as task-02 (`tools/vision/fetch_models.sh`).
+- Session format and frame storage: `timebase-replay` `contracts/session-format.md` and `phase-3/task-04-session-format` (D5). The `faces` track is an added track under that contract's track-extension rule; its registration (name `faces`, format `faces-jsonl-v1`, manifest entry written by the annotator, reader `ReplayFaceObservationSource`) is fixed in this plan's `face-observations` contract, section "Session track registration". Frames may be stored as raw YUV, per-frame JPEG or Y plane only; the annotator must decode whatever the session holds and apply the same YUV→RGB matrix/range assumption recorded in task-01 (recorded in task-01's `status.md` and the vision KB doc).
+- Python environment: the one shared venv `tools/eval/.venv` (gitignored; DEV_SETUP section 10) with `tools/eval/requirements.txt`, created by `timebase-replay` `phase-2/task-03-clock-domain-probe` (ROADMAP section 3, convention 5); this task adds `mediapipe` to it. Never install globally. Verified 2026-12-24: `mediapipe` 1.5.0 on PyPI (Apache 2.0) ships a `py3-none-macosx_11_0_arm64` wheel; re-check version and wheel availability at execution and record it in RESEARCH.md.
+- Model file: same `face_landmarker.task` and SHA-256 as task-02, fetched by `tools/models/fetch-models.sh` from its `tools/models/models.manifest.json` entry (convention 6); the annotator reads the model path and SHA-256 from that manifest.
+- Assembly direction (ROADMAP section 2): `ReplayFaceObservationSource` lives in `SCS.Replay` (folder owned by `timebase-replay`, which has merged by now) and references `SCS.Core` only; it reads the session through the `timebase-replay` session reader.
 - Privacy: recorded sessions contain consenting participants only; agents run the annotator on real recordings only with the owner's per-case permission (constraint 3); the script outputs text (JSONL, summary), never images. Synthetic sessions are always fine.
 - Execution gates: [ROADMAP section 7](../../ROADMAP.md#7-how-blocks-are-executed-learning-mode).
 
@@ -40,7 +41,7 @@ The Editor cannot run the Eye camera or the Android landmarker. Without precompu
 
 - [ ] task-02 is `complete`/`adapted` with review `passed`/`waived` on the plan branch; `timebase-replay` merged into `master`
 - [ ] This task's `status.md` is not already `in-progress` or `complete`
-- [ ] Re-check `mediapipe` (PyPI) version, macOS arm64 wheel and license; record in RESEARCH.md stack table (owner approves first)
+- [ ] Re-check `mediapipe` (PyPI) version, macOS arm64 wheel and license; record in RESEARCH.md stack table **before** adding it to `tools/eval/requirements.txt` (mandatory: AGENTS.md constraint 4, ROADMAP convention 9; owner approves first)
 - [ ] Read:
   - `.plans/vision-face-tracking/contracts/face-observations.md`
   - `.plans/timebase-replay/contracts/session-format.md` (or its merged KB doc)
@@ -49,25 +50,26 @@ The Editor cannot run the Eye camera or the Android landmarker. Without precompu
 
 ## Scope
 
-**In**: `annotate_session.py` (decode frames, convert, downscale like the device path, run Face Landmarker in VIDEO mode with capture timestamps, write `faces.jsonl` + a text summary); `validate_faces.py` (contract checks); `parity_faces.py` (compare device-logged and Mac observations for the same frames, when available); pinned Python requirements; a PlayMode test that loads a session's `faces.jsonl` through the replay path.
+**In**: `annotate_session.py` (decode frames, convert, downscale like the device path, run Face Landmarker in VIDEO mode with capture timestamps, write `faces.jsonl` + a text summary, register the `faces` track in `manifest.json`); `validate_faces.py` (contract checks); `parity_faces.py` (compare device-logged and Mac observations for the same frames, when available); the `mediapipe` line in the shared `tools/eval/requirements.txt`; a PlayMode test that loads a session's `faces.jsonl` through the replay path.
 **Out**: running the annotator automatically in CI (no hosted Unity/CI); storing faces from live device runs (later, if needed); any image output.
 
 ## File Ownership
 
 | File | Action | Notes |
 |------|--------|-------|
-| `tools/vision/annotate_session.py` | create | CLI: `annotate_session.py <session_dir> [--model PATH] [--every N]` |
-| `tools/vision/validate_faces.py` | create | Contract validator; exit code non-zero on violation |
+| `tools/vision/annotate_session.py` | create | CLI: `annotate_session.py <session_dir> [--model PATH] [--every N]`; writes `faces.jsonl` and registers the manifest's `faces` entry via `scs_eval.sessions.tracks` (format `faces-jsonl-v1`, atomic rewrite) Standalone script that imports `scs_eval` (from `tools/eval/`) for session reading, `labels.csv` (`scs_eval.sessions.labels`) and track registration (`scs_eval.sessions.tracks`); no private copies. |
+| `tools/vision/validate_faces.py` | create | Contract validator (fields, ranges, sorting, integer `*_ns`, manifest entry); exit code non-zero on violation |
 | `tools/vision/parity_faces.py` | create | Device vs Mac comparison report (text) |
 | `tools/vision/landmark_subset.json` | create | Name ↔ MediaPipe index table matching `LandmarkSubset.cs` (task-02); an EditMode or pytest check keeps them identical |
-| `tools/vision/requirements.txt` | create | Versions looked up at execution |
+| `tools/eval/requirements.txt` | modify | Add `mediapipe` (version looked up at execution) to the shared file (convention 5) |
+| `RESEARCH.md` | modify | Stack-table row for the `mediapipe` Python package (after task-02's rows: chain) |
 | `tools/vision/tests/test_annotate.py` | create | Self-tests on a synthetic session (no model needed for format tests; one smoke test with the model) |
-| `Assets/SCS/Sensors/Replay/ReplayFaceObservationSource.cs` | create | Reads `faces.jsonl` from a session and publishes observations on the replay clock (consumer of the contract) |
-| `Assets/SCS/Tests/PlayMode/Vision/ReplayFaceObservationTests.cs` | create | Replays a synthetic session's `faces.jsonl`; asserts timestamps and ordering |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayFaceObservationSource.cs` | create | `SCS.Replay` (references `SCS.Core` only): finds the manifest's `faces` track, checks format `faces-jsonl-v1`, reads `faces.jsonl` and publishes observations on the replay clock |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Vision/ReplayFaceObservationTests.cs` | create | Replays a synthetic session's `faces.jsonl`; asserts timestamps and ordering |
 
 ### Do NOT Modify
 
-- task-02 files (`Assets/SCS/Android/Vision/`, `ScsVision.androidlib`, `Assets/SCS/Core/Vision/FaceObservation.cs`, `LandmarkSubset.cs`) — read only
+- task-02 files (`SCS-Unity-Project/Assets/SCS/Android/Vision/`, `ScsVision.androidlib`, `SCS-Unity-Project/Assets/SCS/Core/Vision/FaceObservation.cs`, `LandmarkSubset.cs`) — read only
 - `timebase-replay` session reader/writer — consume only; a needed format change is a plan edit to that plan's merged code via a new small task, agreed with the owner
 
 ## Implementation Steps
@@ -76,13 +78,13 @@ The Editor cannot run the Eye camera or the Android landmarker. Without precompu
 Show where `faces.jsonl` sits in a session directory and how the replay source will publish it on the replay clock alongside frames, audio and pose. Rejected: running MediaPipe inside the Editor (no maintained macOS arm64 Unity path); hand-labelling face boxes (slow, no landmarks/blendshapes).
 
 ### Step 2: Validator first
-Write `validate_faces.py` and its tests from the contract (required fields, 0..1 ranges, sorted `frame_capture_ns`, `faces: []` allowed, producer/model_id present). Run it on hand-written example lines from the contract.
+Write `validate_faces.py` and its tests from the contract (required fields, 0..1 ranges, sorted `frame_capture_ns`, integer `*_ns` values, `faces: []` allowed, producer/model_id present, manifest `faces` entry with format `faces-jsonl-v1`). Run it on hand-written example lines from the contract.
 
 ### Step 3: Annotator
-Implement `annotate_session.py`: read the session manifest and frame index, decode frames per the session format, convert/downscale like the device (same factor rule, same matrix/range assumption), run Face Landmarker in VIDEO mode with each frame's capture time, map landmarks to the SCS subset, write JSONL plus a summary (frames processed, frames with faces, model id). Explain VIDEO-mode timestamp requirements (strictly increasing). Run it on the synthetic session (expected: few or no faces — that is fine; it proves the format) and validate the output.
+Implement `annotate_session.py`: read the session manifest and frame index, decode frames per the session format, convert/downscale like the device (same factor rule, same matrix/range assumption), run Face Landmarker in VIDEO mode with each frame's capture time, map landmarks to the SCS subset, write JSONL plus a summary (frames processed, frames with faces, model id), then register the track: rewrite `manifest.json` atomically (temp file + rename) with one `faces` entry (format `faces-jsonl-v1`, `model_id`, annotator version), replacing any earlier `faces` entry and leaving every other track untouched. A test checks that re-running the annotator does not duplicate the entry and that the `timebase-replay` session reader still opens the session. Explain VIDEO-mode timestamp requirements (strictly increasing). Run it on the synthetic session (expected: few or no faces — that is fine; it proves the format) and validate the output.
 
 ### Step 4: Replay source and PlayMode test
-Add `ReplayFaceObservationSource` in `SCS.Replay` and a PlayMode test that replays a synthetic session including a hand-written `faces.jsonl` (known boxes moving across frames) and asserts observations arrive in capture-time order with the right values.
+Add `ReplayFaceObservationSource` in `SCS.Replay` and a PlayMode test that replays a synthetic session including a hand-written `faces.jsonl` and its manifest entry (known boxes moving across frames) and asserts observations arrive in capture-time order with the right values, and that a session without a `faces` track replays its other tracks normally (track-extension rule).
 
 ### Step 5: Real session and parity (permission-gated)
 With the owner's permission, annotate one recorded consenting session; report only text (counts, per-frame face presence summary). If task-02 is merged and the session includes device-logged observations (or the owner runs a device replay that logs them), run `parity_faces.py`: per matched frame, landmark distance (normalised), bbox IoU, blendshape differences — median and tail — and write the tolerances into the KB doc. If parity data is not available yet, record it as pending in `status.md` (not a blocker for completion).
@@ -90,7 +92,7 @@ With the owner's permission, annotate one recorded consenting session; report on
 ## Testing
 
 - [ ] `tools/eval/.venv/bin/python -m pytest tools/vision/tests` passes
-- [ ] `validate_faces.py` passes on the synthetic session output and on the real session output (if permitted)
+- [ ] `validate_faces.py` passes on the synthetic session output and on the real session output (if permitted); re-running the annotator leaves exactly one `faces` manifest entry
 - [ ] `ReplayFaceObservationTests` pass (`tools/unity/run-tests.sh PlayMode`, total > 0, failed = 0) — serves Verification Strategy "contract parity" (format) and feeds task-04's replay test
 - [ ] Test data: synthetic sessions; real sessions only with consent and per-case permission
 - [ ] Existing tests still pass; `pre-commit-check` passes
@@ -133,3 +135,8 @@ Questions you should be able to answer:
 - Session frame storage (D5) may be lossy (JPEG) or luma-only, which changes model output vs live — provisional: document the effect in the parity section; replay tests stay behavioural.
 - Landmark table duplication (C# and JSON) — provisional: the C# table is the source; a test fails if the JSON differs.
 - Decision needed: which recorded session may be used (owner, per case).
+
+## Conflict Avoidance Notes
+
+- Shared along this plan's dependency chain (convention 10): `RESEARCH.md` (task-02, then here) and `docs/ai-knowledge/architecture/vision-pipeline.md` (tasks 01–05). No parallel execution is possible.
+- Across plans: `tools/eval/requirements.txt` is shared by every Python-using block; add one line, never reorder or re-pin other entries. `ReplayFaceObservationSource.cs` is a new file in `timebase-replay`'s `SCS.Replay` folder; that plan has merged, so no ownership conflict.

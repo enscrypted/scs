@@ -34,8 +34,9 @@ This is where real glasses data enters SCS through the interfaces that replay al
 
 - Contract `sensor-samples` (frozen in task-02): ownership, quality fields, drain/release rules. `ClockMapper` and the measured domain from task-03 (`docs/measurements/clock-domains-*.md`, KB timebase doc).
 - XREAL facts (local 3.1.9 Preview package): `XREALRGBCameraTexture` (`StartCapture`, `StopCapture`, `OnRGBCameraUpdate`, `GetResolution`, `GetTimeStamp`); internally it reads plane pointers with `XREALPlugin.TryGetRGBCameraDataPlane(frameHandle, plane, out IntPtr, out Vector2Int)` and uploads them to textures. Preferred route for SCS: read the planes on the CPU without paying for texture uploads we do not use. Investigate (read-only) whether the public API gives SCS the frame handle or whether the copy must happen from the texture component's event; choose the least invasive public path and never modify the vendor package. `GetHeadPoseAtTime(ulong, float[])` for poses at frame time if task-03 validated it.
-- CAMERA permission must be granted before the USB permission; `foundations` task-05 owns the permission flow — this block assumes it.
-- Debug HUD and `ScsLog` from `foundations` task-04: add lines through their public API.
+- CAMERA permission must be granted before the USB permission; `foundations` `phase-3/task-05-permissions-and-lifecycle` owns the permission flow — this block assumes it.
+- Debug HUD and `ScsLog` from `foundations` `phase-2/task-04-logging-and-session-info`: `ScsLog` is the logging facade in `SCS.Core`; HUD lines are registered through the `HudLines` registry in `SCS.Core` (ROADMAP convention 8), so this assembly never references `SCS.Runtime`.
+- Assembly direction (ROADMAP section 2): `SCS.XREAL` references `SCS.Core` only (plus the XREAL and Unity XR packages). Both sources take an `ITimeSource` in their constructor (default `ScsTime.Source`, task-01). They are created and owned by the composition root in `SCS.Runtime` (the recorder in task-07 now; the pipeline wiring in `captions-anchoring` `task-05-m1-pipeline-wiring` later), never by code in `SCS.Core`.
 
 ## Before You Start
 
@@ -50,10 +51,10 @@ This is where real glasses data enters SCS through the interfaces that replay al
 - `XrealPoseSource` (per-`Update` head pose as `predicted`, optionally pose-at-frame-time samples as `sensor` if validated)
 - `XrealFrameSource` (start/stop capture, copy planes into pooled buffers, map the native timestamp with `ClockMapper`, sequence and drop accounting, `timestampQuality`)
 - Conversions Unity ↔ `System.Numerics` in one helper
-- HUD lines: frame rate, pose rate, drops, mapping residual summary; periodic `ScsLog` stats line
+- HUD lines (via `HudLines`): frame rate, pose rate, drops, mapping residual summary; periodic `ScsLog` stats line
 
 ### Out
-- Recording (task-07), vision preprocessing (`vision-face-tracking` task-01)
+- Recording (task-07), vision preprocessing (`vision-face-tracking` `task-01-frame-preprocessing`)
 
 ## File Ownership
 
@@ -63,7 +64,7 @@ This is where real glasses data enters SCS through the interfaces that replay al
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/XrealFrameSource.cs` | create | |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/NumericsConversions.cs` | create | Unity ↔ System.Numerics |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/XrealSensorDiagnostics.cs` | create | HUD/log stats |
-| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify | references `SCS.Core`, `SCS.Runtime` as needed |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify | references `SCS.Core` only (already added by task-03; confirm) — never `SCS.Runtime` or `SCS.Android` |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Sensors/NumericsConversionsTests.cs` | create | only if conversions are testable without the SDK (move them to a non-gated assembly if needed) |
 
 ### Do NOT Modify
@@ -78,7 +79,7 @@ This is where real glasses data enters SCS through the interfaces that replay al
 Draw the path from the SDK's frame to a `FrameSample` in SCS: who owns which memory when, where the timestamp comes from, where mapping happens. Show the read-only investigation of the public XREAL API for CPU plane access and the chosen route. Alternatives rejected: using the YUV textures and reading them back from the GPU (`AsyncGPUReadback`: adds latency and GPU work for data that started on the CPU); editing the vendor package (forbidden).
 
 ### Step 2: `NumericsConversions` and `XrealPoseSource`
-Implement Unity `Vector3`/`Quaternion` ↔ `System.Numerics` conversion (same axes, no handedness change) with tests. Implement the pose source: each `Update` reads the head pose (tracked camera or XR input centre-eye), stamps `ScsClock` now with quality `predicted`, pushes into its queue. If task-03 validated `GetHeadPoseAtTime`, add a method to query the pose at a given capture time (quality `sensor`) for frame consumers. Explain the predicted-vs-sensor distinction with the probe's numbers.
+Implement Unity `Vector3`/`Quaternion` ↔ `System.Numerics` conversion (same axes, no handedness change) with tests. Implement the pose source: each `Update` reads the head pose (tracked camera or XR input centre-eye), stamps the injected `ITimeSource` (normally `ScsTime.Source`) with quality `predicted`, pushes into its queue. If task-03 validated `GetHeadPoseAtTime`, add a method to query the pose at a given capture time (quality `sensor`) for frame consumers. Explain the predicted-vs-sensor distinction with the probe's numbers.
 
 ### Step 3: `XrealFrameSource`
 Start capture, copy each new frame's planes into pooled buffers (strides preserved), set `sourceTimestamp`, map to `captureTimeNs` via `ClockMapper` (or arrival with quality `arrival` if the kill-criterion fallback applies), count drops when the consumer queue is full. No allocation per frame; no closures in `Update`. Show the pool sizing rationale (frames in flight).
@@ -113,6 +114,7 @@ Dev build, deploy (owner OK), run with head movement for an owner-set duration. 
   - What would happen if we kept the SDK's plane pointer instead of copying?
   - How do you know from the logs that frames are being dropped, and by whom?
   - Why does `SCS.XREAL` compile away in a clone without the SDK?
+  - Why may `SCS.XREAL` reference `SCS.Core` but not `SCS.Runtime`?
 
 ## Completion Criteria
 
@@ -121,12 +123,12 @@ Dev build, deploy (owner OK), run with head movement for an owner-set duration. 
 - [ ] Changes committed on `task/timebase-replay/phase-3/task-05-xreal-device-sources` (owner approved)
 - [ ] `status.md` updated
 
-### Kill Criteria
-- If the public XREAL API offers no CPU access to frame planes and texture readback is the only path, stop and bring the options (readback cost measurement, or Y-plane-only via a different public API) to the owner before continuing — it changes `vision-face-tracking` task-01.
+## Kill Criteria
+- If the public XREAL API offers no CPU access to frame planes and texture readback is the only path, stop and bring the options (readback cost measurement, or Y-plane-only via a different public API) to the owner before continuing — it changes `vision-face-tracking` `task-01-frame-preprocessing`.
 
 ## Risks, Open Questions, Decisions Needed
 
 - `OnRGBCameraUpdate` timing relative to frame arrival — covered by task-03's arrival analysis.
-- Pose world origin vs Unity rig origin — log both; `captions-anchoring` task-01 settles conventions.
+- Pose world origin vs Unity rig origin — log both; `captions-anchoring` `task-01-camera-geometry` settles conventions.
 - Copy cost per frame at full resolution — logged; if high, revisit D5 and the vision downscale path.
 - No owner decision needed beyond the revisit step.
