@@ -83,7 +83,7 @@ The Editor has no XREAL Eye camera, glasses microphone or real 6DoF (the SDK com
 ## Known Risks
 
 - **Android 17**: XREAL lists it as unverified. The SDK works on the S25 only with workarounds: a local, never-distributed Control Glasses patch, the app's glasses-network binding and a Gradle flag (`DEV_SETUP.md` section 8a). Recheck after any SDK, Control Glasses, firmware or Android update
-- The glasses expose a 2-channel mic stream; whether it carries usable direction cues is unproven (`RESEARCH.md`)
+- The glasses' 2-channel mic stream carries one processed signal (no direction cues, 2026-12-24 probe), so speaker attribution must come from vision and voice continuity (`RESEARCH.md`)
 
 ## Things to Avoid
 
@@ -93,9 +93,13 @@ The Editor has no XREAL Eye camera, glasses microphone or real 6DoF (the SDK com
 4. **Touching generated files** - `.csproj`/`.sln`; reading or deleting `Library/` (ask: a reimport takes minutes)
 5. **Over-engineering** - Only make directly requested changes; match existing patterns
 
-## Working Agreement
+## Working Agreement (learning project)
 
-- **Ask first only for**: plan freeze, push, opening or merging a PR, release, and destructive git (force-push, `reset --hard`, `clean`, history rewrite). Otherwise proceed.
+SCS is a hands-on learning project: the owner reviews every building block and must understand it.
+
+- **Plan first**: work comes from `.plans/` (a top-level roadmap plus component plans made of blocks). Implement only the block you were given; never start the next block without the owner's go-ahead.
+- **In a block**: explain the concept, the approach and the alternatives you rejected before writing code. Write code in small steps; show each step with a plain-language explanation of what it does and why. Run its tests, then stop for the owner's review before committing.
+- **Ask first for**: anything outside the block plan, plan changes, every commit, push, PR and merge, releases, and destructive git (force-push, `reset --hard`, `clean`, history rewrite).
 - **Review**: every AI-authored change is reviewed by an agent that did not write it: a fresh-context `reviewer`, plus a cross-agent review (another harness or model family). At most 3 rounds, then stop and bring the open findings and options. Reviewed plan tasks merge locally into `plan/{slug}`; each plan ships as one PR.
 - **Risk areas** (both reviews, then re-review): native interop, permissions, audio/camera capture, privacy and recordings, licensing of new dependencies/models, timebase and speaker attribution, serialization, signing, frame budget
 
