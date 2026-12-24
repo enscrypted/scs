@@ -5,6 +5,10 @@ an overview, tasks, and per-task status files. The full rules (states, who
 changes them, branches, archive) live in the lifecycle spec linked under
 Status below; this page is the short version.
 
+## Roadmap
+
+The top-level roadmap (milestones, plan order, decisions, risks, learning-mode execution gates) is [ROADMAP.md](ROADMAP.md). It is not a plan and is not archived with them.
+
 ## Plans
 
 <!-- One row per plan, added by create-plan / create-bug-plan and removed when
@@ -13,6 +17,14 @@ Status below; this page is the short version.
 
 | Plan | Type | Objective | Created |
 |------|------|-----------|---------|
+| [Foundations: SCS runs on the glasses, with tests and a device loop](foundations/overview.md) | technical | Deliver the M0 skeleton every later plan builds on: assemblies and test infrastructure, build and deploy scripts, the first SCS device run (closing the TODO gate), logging and device/session info, permissions and lifecycle, and the Unity line decision. | 2026-12-24 |
+| [Timebase and sensor interfaces with record and replay](timebase-replay/overview.md) | technical | Deliver the clock abstraction, sensor sample types and interfaces, a measured XREAL-to-BOOTTIME clock mapping, the session format, XREAL device sources, replay sources and a dev-build-only recorder. | 2026-12-24 |
+| [Audio pipeline: glasses capture on the capture timebase, resampling, levels and VAD](audio-capture/overview.md) | technical | Deliver the audio half of the M1 pipeline up to (not including) speech recognition: timestamped capture on the device, a device `IAudioSource`, resampling, levels and VAD in `SCS.Core`, an audio track in recorded sessions, and a measured A/V sync offset. | 2026-12-24 |
+| [Streaming offline ASR benchmark on the S25 CPU](asr-benchmark/overview.md) | technical | Build a reusable ASR evaluation toolkit (Python metrics + a standalone Android benchmark app), measure the candidate engines on the S25 CPU, and choose the engine and model for M1. | 2026-12-24 |
+| [Streaming ASR in the app on the capture timebase](asr-integration/overview.md) | technical | Integrate the benchmark-selected streaming ASR engine into the SCS app behind `IStreamingRecognizer`. | 2026-12-24 |
+| [Vision: faces in Eye frames, tracking, and visual speech activity](vision-face-tracking/overview.md) | technical | Deliver the vision half of the M1 pipeline: Eye frame preprocessing, a MediaPipe Face Landmarker bridge on Android, a Mac-side annotator for recorded sessions, a multi-face-capable tracker, and visual speech activity per track. | 2026-12-24 |
+| [Captions anchored to one speaker, with a stable panel and abstain](captions-anchoring/overview.md) | product | Deliver the presentation and attribution half of M1: camera geometry, face-to-world anchoring, caption and stable-panel rendering, association v1 with explicit abstain and a wearer-voice safeguard, and the end-to-end wiring of every M1 stage in the app scene. | 2026-12-24 |
+| [M1 evaluation: event log, metrics, performance capture and acceptance](m1-evaluation/overview.md) | technical | Build the measurement chain for M1, from the on-device event log through Mac-side metrics and device performance capture, then use it to run and record the M1 acceptance protocol. | 2026-12-24 |
 
 ## How It Works
 
