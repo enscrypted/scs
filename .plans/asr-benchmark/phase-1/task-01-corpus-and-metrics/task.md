@@ -73,7 +73,8 @@ M1 is "anchored + measured". Every later accuracy and latency claim (this plan, 
 | `tools/eval/scs_eval/latency.py` | create | First-partial, finalization, word emission delay, RTF |
 | `tools/eval/scs_eval/stats.py` | create | Distribution summary (n, median, p90, p95, max) |
 | `tools/eval/scs_eval/report.py` | create | Renders a results Markdown file from JSONL + metadata |
-| `tools/eval/scs_eval/__main__.py` | create | CLI: `python -m scs_eval report …`, `python -m scs_eval wer …`, `python -m scs_eval labels-check …` (later plans add subcommands) |
+| `tools/eval/scs_eval/corpus.py` | create | Corpus manifest schema and validator (required keys, `subset` values, relative paths only, referenced `labels` file exists and passes the shared labels reader) |
+| `tools/eval/scs_eval/__main__.py` | create | CLI: `python -m scs_eval report …`, `python -m scs_eval wer …`, `python -m scs_eval labels-check …`, `python -m scs_eval manifest-check …` (later plans add subcommands) |
 | `tools/eval/scs_eval/results_template.md` | create | Constraint-2 metadata block + tables |
 | `tools/eval/tests/test_*.py` | create | pytest tests |
 | `tools/asr-bench/README.md` | create | Corpus, licenses, attribution, how to prepare |
@@ -82,7 +83,6 @@ M1 is "anchored + measured". Every later accuracy and latency claim (this plan, 
 | `tools/asr-bench/prepare_corpus.py` | create | Resample/mix into the device-ready layout |
 | `tools/asr-bench/corpus/labels.example.csv` | create | Example of the canonical `labels.csv` for a corpus file (header declares nanoseconds from file start) |
 | `.gitignore` | modify | Ignore `tools/asr-bench/corpus/*` except the two examples, and `tools/asr-bench/models/*` except `*.manifest.json` (engine artifacts and weights for phase 2), so phase-2 tasks need no root `.gitignore` edits |
-| `docs/measurements/README.md` | create | What a result file must contain (if absent) |
 
 ### Do NOT Modify
 
@@ -90,6 +90,7 @@ M1 is "anchored + measured". Every later accuracy and latency claim (this plan, 
 - `tools/eval/requirements.txt` — owned by `timebase-replay`; this task adds no package (Context)
 - `RESEARCH.md` — owned in this phase by phase-1/task-02-bench-app-skeleton (license records); LibriSpeech and MUSAN are already recorded there (CC BY 4.0); if anything differs, note it in `tools/asr-bench/README.md` and this task's `status.md`, and phase-4/task-06-engine-decision reconciles RESEARCH.md
 - `SCS-Unity-Project/**` — not touched by this plan
+- `docs/measurements/README.md` — created by `foundations` `phase-2/task-03-first-device-run` (constraint-2 metadata template); result files follow it
 
 ## Implementation Steps
 
@@ -115,7 +116,7 @@ Write `manifest.example.json` (snake_case: `utt_id`, `subset` `librispeech|glass
 
 - [ ] `tools/eval/.venv/bin/python -m pytest tools/eval/tests` passes; report `pytest: N passed, M failed` (maps to Verification Strategy line 1; ROADMAP convention 15: no Unity rung is claimed)
 - [ ] `prepare_corpus.py --selftest` (synthetic tones/noise generated in a temp dir) produces the expected layout and SNR within numeric tolerance
-- [ ] Manifest example and `labels.example.csv` validate (`tools/eval/.venv/bin/python -m scs_eval labels-check`)
+- [ ] `manifest.example.json` validates with `tools/eval/.venv/bin/python -m scs_eval manifest-check tools/asr-bench/corpus/manifest.example.json`, and `labels.example.csv` with `… -m scs_eval labels-check`; `tools/eval/tests/test_corpus.py` covers a valid manifest and three invalid ones (missing key, absolute path, unknown `subset`)
 - [ ] Label re-basing test: a synthetic session `labels.csv` cut into utterance files yields intervals that start at the expected nanosecond offsets
 - [ ] `git status` shows no audio or dataset files; `pre-commit-check` passes
 

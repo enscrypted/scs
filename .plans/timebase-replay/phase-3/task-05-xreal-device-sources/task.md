@@ -42,7 +42,7 @@ This is where real glasses data enters SCS through the interfaces that replay al
 - CAMERA permission must be granted before the USB permission; `foundations` `phase-3/task-05-permissions-and-lifecycle` owns the permission flow — this block assumes it.
 - Debug HUD and `ScsLog` from `foundations` `phase-2/task-04-logging-and-session-info`: `ScsLog` is the logging facade in `SCS.Core`; HUD lines are registered through the `HudLines` registry in `SCS.Core` (ROADMAP convention 8), so this assembly never references `SCS.Runtime`.
 - Assembly direction (ROADMAP section 2): `SCS.XREAL` references `SCS.Core` only (plus the XREAL and Unity XR packages). That reference is added by `foundations` `phase-3/task-05-permissions-and-lifecycle`; this block only confirms it.
-- Installation for the device run (ROADMAP convention 7): a dev-only `[RuntimeInitializeOnLoadMethod]` driver in `SCS.XREAL` (`XrealSensorsDevDriver`, compiled only with `DEVELOPMENT_BUILD`) creates both sources and the diagnostics once the app state is `Running`, so this block never edits the Bootstrap scene and does not need `SCS.Runtime`. The permanent owner of the sources is the composition root added later. Both sources take an `ITimeSource` in their constructor (default `ScsTime.Source`, task-01). They are created and owned by the composition root in `SCS.Runtime` (the recorder in task-07 now; the pipeline wiring in `captions-anchoring` `task-05-m1-pipeline-wiring` later), never by code in `SCS.Core`.
+- Installation for the device run (ROADMAP convention 7): a dev-only `[RuntimeInitializeOnLoadMethod]` driver in `SCS.XREAL` (`XrealSensorsDevDriver`, compiled only with `DEVELOPMENT_BUILD`) creates both sources and the diagnostics once `AppStateHost.Current == Running` (`AppStateHost` in `SCS.Core/App/`, from `foundations` `phase-3/task-05-permissions-and-lifecycle`). In this block it drains them unconditionally (nothing else consumes them yet); phase-4/task-07-session-recorder later adds `SourceModeGate` and makes this driver stand down unless the gate is `Idle` (ROADMAP convention 13). So this block never edits the Bootstrap scene and does not need `SCS.Runtime`. The permanent owner of the sources is the composition root added later. Both sources take an `ITimeSource` in their constructor (default `ScsTime.Source`, task-01). They are created and owned by the composition root in `SCS.Runtime` (the recorder in task-07 now; the pipeline wiring in `captions-anchoring` `task-05-m1-pipeline-wiring` later), never by code in `SCS.Core`.
 
 ## Before You Start
 
@@ -74,6 +74,7 @@ This is where real glasses data enters SCS through the interfaces that replay al
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/XrealSensorsDevDriver.cs` | create | `[RuntimeInitializeOnLoadMethod]` driver, `#if DEVELOPMENT_BUILD`; installs sources and diagnostics for device runs (ROADMAP convention 7) |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/XREAL/SCS.Tests.EditMode.XREAL.asmdef` | create | test assembly gated like `SCS.XREAL` (`versionDefines` on `com.xreal.xr` → `SCS_XREAL`, `defineConstraints` `SCS_XREAL` + `UNITY_INCLUDE_TESTS`); references `SCS.XREAL`, `SCS.Core` |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/XREAL/NumericsConversionsTests.cs` | create | conversion tests (need `UnityEngine` and `SCS.XREAL`, so they cannot live in an ungated test assembly) |
+| `docs/ai-knowledge/architecture/timebase.md` | modify | "Device sources" section (created by phase-1/task-01; the only phase-3 task editing it) |
 
 `SCS.XREAL.asmdef` is not modified here: its `SCS.Core` reference comes from `foundations` `phase-3/task-05-permissions-and-lifecycle` (confirm; if missing, record an Adaptation and add it in this block, which is the only phase-3 task touching it).
 
@@ -110,8 +111,8 @@ Dev build, deploy (owner OK), run with head movement for an owner-set duration. 
 
 ## Documentation / KB Updates
 
-- [ ] `docs/ai-knowledge/architecture/timebase.md`: "Device sources" section (how frames and poses are stamped, quality fields) — this doc is not owned by a sibling in phase 3, so editing it here is allowed
-- [ ] `SCS-Unity-Project/AGENTS.md`: none needed unless a new rule emerges
+- [ ] `docs/ai-knowledge/architecture/timebase.md`: "Device sources" section (how frames and poses are stamped, quality fields) — listed in File Ownership; no phase-3 sibling edits it
+- [ ] `SCS-Unity-Project/AGENTS.md`: no edit; the extra gated test assembly `SCS.Tests.EditMode.XREAL` follows the gated-test-asmdef pattern that `foundations` `phase-1/task-01-test-infrastructure` writes there (if that rule is missing, report it rather than editing the file here)
 
 ## Owner Review Checklist
 

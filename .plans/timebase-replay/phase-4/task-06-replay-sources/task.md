@@ -12,7 +12,7 @@
 
 ## Objective
 
-Create the `SCS.Replay` assembly: file-backed implementations of `IFrameSource`, `IAudioSource` and `IPoseSource` that read a recorded or synthetic session, a replay clock with real-time, as-fast-as-possible and stepped modes, and a small Editor replay visualizer, proven by a PlayMode test.
+Create the `SCS.Replay` assembly: file-backed implementations of `IFrameSource`, `IAudioSource` and `IPoseSource` that read a recorded or synthetic session, a replay clock with real-time, as-fast-as-possible and stepped modes, `SessionContext.BeginReplay` so replay runs write their pipeline events into the recorded session (`events/replay-NNN/`), and a small Editor replay visualizer, proven by a PlayMode test.
 
 ## Why it matters
 
@@ -34,6 +34,7 @@ The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how eve
 - Planned layout: `Assets/SCS/Sensors/Replay/` → `SCS.Replay.asmdef` (SCS-Unity-Project/AGENTS.md).
 - The PlayMode test assembly was created by `foundations` `phase-1/task-01-test-infrastructure`; add a reference to `SCS.Replay` (a file from an earlier plan; allowed after `foundations` merged).
 - Assembly references (ROADMAP section 2): this block is the **only phase-4 task that edits `.asmdef` files** (strict file ownership, ROADMAP convention 10). It adds `SCS.Replay` to `SCS.Runtime.asmdef` (the composition root will choose device or replay sources), to `SCS.Editor.asmdef` (the replay menu), and to both test assemblies (`ReplayClockTests` in EditMode, `ReplayTests` in PlayMode). task-07 and task-08 in the same phase need no asmdef change.
+- **Replay runs and their events** (session-format and pipeline-events contracts, final planning pass): replaying a recorded session must not create a fresh app session, or its events would land away from the session's labels and lack its consent. `SessionContext.BeginReplay(manifest)` (added here to task-04's `SessionContext.cs`; this is the only phase-4 task touching it) sets `SessionKind = replay`, copies the replayed manifest's `consent` (including `eval_session`), points `EventsDirectory` at the next free `events/replay-NNN/` inside the recorded session, and raises "session changed" so task-08's writer reopens its files there with `session_kind: "replay"` and `replay_of` in the header. Recording-time files in `events/` are never touched. The Editor replay runner that drives the full M1 pipeline over a session is built later by `captions-anchoring` `task-05-m1-pipeline-wiring` on top of this.
 - Later plans add replay sources for their optional tracks in this assembly (for example `vision-face-tracking` `task-03-session-face-annotation` adds a face-observation replay source). `ReplaySession` therefore exposes the manifest's track list and skips unknown tracks per the contract's extension rule, so adding a track never requires changing the three core sources.
 
 ## Before You Start
@@ -47,6 +48,7 @@ The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how eve
 ### In
 - `SCS.Replay.asmdef`; `ReplaySession` (opens a session, exposes tracks), `ReplayClock` (modes: real-time, as-fast-as-possible, stepped), `ReplayFrameSource`, `ReplayAudioSource`, `ReplayPoseSource` (pooled buffers, same drain/release semantics as device sources, `droppedCount` if the consumer lags)
 - `ReplayVisualizer` component + Editor menu "SCS > Replay Session…" to open a session folder and play it in a scene: pose as a moving gizmo, current frame (Y plane) on a quad, audio level bar, timeline readout
+- `SessionContext.BeginReplay(manifest)` with EditMode tests
 - PlayMode test: replay a C#-built synthetic session in stepped mode and assert order, timestamps and payload identity against the ground truth
 
 ### Out
@@ -71,12 +73,15 @@ The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how eve
 | `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Replay/ReplayTests.cs` | create | |
 | `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/SCS.Tests.PlayMode.asmdef` | modify | reference `SCS.Replay` |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Replay/ReplayClockTests.cs` | create | pure clock logic |
+| `SCS-Unity-Project/Assets/SCS/Core/Sessions/SessionContext.cs` | modify | add `BeginReplay(manifest)` (created by phase-3/task-04-session-format; additive, described in the frozen `session-format` contract) |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Sessions/SessionContextReplayTests.cs` | create | `BeginReplay` behaviour |
+| `docs/ai-knowledge/architecture/session-format.md` | modify | "Replaying a session" section (created by phase-3/task-04; the only phase-4 task editing it) |
 
 ### Do NOT Modify
 
 - `SCS-Unity-Project/Assets/SCS/Runtime/Recording/*`, `Assets/SCS/Core/Recording/*`, `tools/sessions/pull-session.sh`, `docs/ai-knowledge/development/device-debugging.md` — owned by phase-4/task-07-session-recorder
 - `SCS-Unity-Project/Assets/SCS/Core/Telemetry/*`, `Runtime/Telemetry/*`, `Editor/Build/Contributors/EventLogContributor.cs`, `Tests/PlayMode/Telemetry/*` — owned by phase-4/task-08-pipeline-event-log
-- `Core/Sessions/*` — frozen format; amend via `manage-contracts` only
+- `Core/Sessions/*` other than `SessionContext.cs` — frozen format; amend via `manage-contracts` only
 - `Assets/SCS/XREAL/*`
 
 ## Implementation Steps
@@ -90,6 +95,9 @@ Implement the three modes behind one small API (`CurrentNs`, `Advance`/`Tick(rea
 ### Step 3: `ReplaySession` and the three sources
 Open a session with the task-04 reader; each source delivers samples whose timestamp is at or before the replay clock's current time, through pooled buffers, honouring `drain`/`release`. Explain how audio chunk boundaries and `discontinuity` flags are preserved exactly as recorded, and how unknown tracks are skipped.
 
+### Step 3b: `BeginReplay`
+Add `SessionContext.BeginReplay(manifest)`. Explain why a replay writes into the recorded session (labels, faces and replay events side by side; consent and `eval_session` inherited, so the text gate needs no special case) and why it never overwrites recording-time `events/`. EditMode tests (`SessionContextReplayTests`): `SessionKind` becomes `replay`; consent and `eval_session` are copied; `EventsDirectory` is `events/replay-000/` on the first replay and `replay-001/` on the next; "session changed" fires once; existing files in `events/` are untouched.
+
 ### Step 4: PlayMode test
 Build a synthetic session in a temp directory (task-04's C# helper), replay it stepped, and assert: every sample delivered once, in order, with identical timestamps, payload bytes and audio `discontinuity` flags; frame counters match the ground truth; an extra unknown track in the manifest is skipped without error; pool fully returned at the end. Run with `tools/unity/run-tests.sh PlayMode`.
 
@@ -101,7 +109,8 @@ The owner opens a synthetic session with the menu and watches the pose gizmo, fr
 
 ## Testing
 
-- [ ] EditMode: `ReplayClockTests` — XML parsed
+- [ ] EditMode: `ReplayClockTests`, `SessionContextReplayTests` — XML parsed
+- [ ] Rung 1: `tools/unity/check-no-sdk-compile.sh` passes (this block edits `SCS.Runtime.asmdef` and `SCS.Editor.asmdef`)
 - [ ] PlayMode: `ReplayTests` — `tools/unity/run-tests.sh PlayMode`, XML parsed (total > 0, failed = 0) — rung 3
 - [ ] Owner: visualizer replay of a synthetic session in the Editor
 - [ ] Existing tests still pass; `pre-commit-check` passes
@@ -109,7 +118,7 @@ The owner opens a synthetic session with the menu and watches the pose gizmo, fr
 
 ## Documentation / KB Updates
 
-- [ ] `docs/ai-knowledge/architecture/session-format.md`: "Replaying a session" section (menu, modes, test helper); `check-kb-index` if the index line changes
+- [ ] `docs/ai-knowledge/architecture/session-format.md`: "Replaying a session" section (menu, modes, test helper, `BeginReplay` and `events/replay-NNN/`); `check-kb-index` if the index line changes
 - [ ] `SCS-Unity-Project/AGENTS.md` assembly table already lists `SCS.Replay` — no change unless the layout differs
 
 ## Owner Review Checklist
@@ -121,6 +130,7 @@ The owner opens a synthetic session with the menu and watches the pose gizmo, fr
   - When would you use real-time vs as-fast-as-possible vs stepped replay?
   - Why is replaying "by Unity frame" a bad idea for timing tests?
   - How would you turn a bug seen on the glasses into a replay test?
+  - Where do the pipeline events of a replay run end up, and why do they inherit the recorded session's consent?
 
 ## Completion Criteria
 

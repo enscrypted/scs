@@ -58,15 +58,15 @@ Recorded sessions are how SCS gets tested without the glasses: speech, vision, a
 
 ### In
 - `SessionManifest` model + hand-written JSON writer/reader for it
-- `SessionContext`: creates `session_id`s (`s-YYYYMMDD-HHMMSS-xxxx`), owns the session root (`<base>/scs/{session_id}/`, base injected so tests use a temp dir and the app passes `Application.persistentDataPath`), carries the session's consent fields and an `eval_session` flag passed to `Begin(...)` (the recorder sets them after its consent step; task-08's privacy gate reads them); raises a "session changed" event that task-07 and task-08 subscribe to; the manifest is written when a session begins and rewritten on close
+- `SessionContext`: creates `session_id`s (`s-YYYYMMDD-HHMMSS-xxxx`), owns the session root (`<base>/scs/{session_id}/`, base injected so tests use a temp dir and the app passes `Application.persistentDataPath`), carries the session's consent fields including `eval_session` (manifest `consent.eval_session`) passed to `Begin(...)` (the recorder sets them after its consent step; task-08's privacy gate reads them); exposes `SessionKind` (`live` or `synthetic`; `replay` is set by phase-4/task-06-replay-sources' `BeginReplay`), `EventsDirectory` (the directory the event log writes to, default `events/` inside the session; `BeginReplay` points it at `events/replay-NNN/`) and `SetModels(...)` / `Models` (array of `{id, version, sha256}` set by whoever provisions models — the `captions-anchoring` `task-05-m1-pipeline-wiring` composition root, from `ModelProvisioner`/`ModelStamp`; task-08 copies it into the event header); raises a "session changed" event that task-07 and task-08 subscribe to; the manifest is written when a session begins and rewritten on close
 - Track writers/readers: pose CSV, frames index + payload files (Y8 raw and I420 raw in Core; a JPEG codec hook interface `IFrameEncoder` whose Unity implementation is deferred until D5 picks it), audio PCM + index with the `discontinuity` column (writer API and reader here; `audio-capture` `task-05-audio-recording-and-av-sync` only adds a recorder adapter that calls this writer), the `events/` directory entry (its files are written by task-08)
 - Unknown-track skip and known-track format validation in the reader
-- `LabelsFile` (C# reader for `labels.csv`, both time bases) for replay tests in later plans
+- `LabelsFile` (C# reader for `labels.csv`, both time bases) for replay tests in later plans, plus `LabelsFile.MapSpeakersToTracks(...)`: the single C# implementation of the `session-format` contract's M1 `pN`→track rule (greatest confirmed overlap; within the margin or no confirmed track → `unmapped`), with the named constant `LabelsFile.SpeakerTrackOverlapMargin`
 - `BackgroundSessionWriter` (bounded queue, drop counting, flush on close, manifest rewrite on close)
 - Reader with truncated-row tolerance and `closedCleanly` detection
 - `tools/sessions/make_synthetic_session.py` (pose trajectory, frames with an encoded frame counter/moving pattern, PCM tones with known onsets, `ground_truth.json`)
 - `tools/sessions/inspect_session.py` (validates against the contract: schema, monotonic times, counts, gaps, label rules)
-- `tools/sessions/session_tracks.py add <session-dir> <name> <path> <format>` (registers an added track in the manifest; used by the owner for `labels` and by later plans for `faces` and `asr_events`) and the Python `labels.csv` reader/validator `scs_eval.sessions.labels` (imported by every later Mac tool; the only Python label reader)
+- `tools/sessions/session_tracks.py add <session-dir> <name> <path> <format>` (registers an added track in the manifest; used by the owner for `labels` and by later plans for `faces` and `asr_events`) and the Python `labels.csv` reader/validator `scs_eval.sessions.labels` (imported by every later Mac tool; the only Python label reader), including `map_speakers_to_tracks(...)` and `SPEAKER_TRACK_OVERLAP_MARGIN`, the Python twin of the C# mapping (same rule, same constant value)
 - A measured write-cost check on the S25 for the D5 candidates (dev build, synthetic frames at the task-03 resolution and rate), to decide D5
 
 ### Out
@@ -77,8 +77,8 @@ Recorded sessions are how SCS gets tested without the glasses: speech, vision, a
 
 | File | Action | Notes |
 |------|--------|-------|
-| `SCS-Unity-Project/Assets/SCS/Core/Sessions/SessionContext.cs` | create | session ids, session directory, "session changed" event |
-| `SCS-Unity-Project/Assets/SCS/Core/Sessions/LabelsFile.cs` | create | `labels.csv` reader (both time bases) |
+| `SCS-Unity-Project/Assets/SCS/Core/Sessions/SessionContext.cs` | create | session ids, session directory, consent incl. `eval_session`, `SessionKind`, `EventsDirectory`, `SetModels`/`Models`, "session changed" event (phase-4/task-06-replay-sources later adds `BeginReplay`) |
+| `SCS-Unity-Project/Assets/SCS/Core/Sessions/LabelsFile.cs` | create | `labels.csv` reader (both time bases), `MapSpeakersToTracks`, `SpeakerTrackOverlapMargin` |
 | `SCS-Unity-Project/Assets/SCS/Core/Sessions/SessionManifest.cs` | create | model + JSON (`snake_case` keys) |
 | `SCS-Unity-Project/Assets/SCS/Core/Sessions/ManifestJson.cs` | create | minimal writer/parser for the flat manifest |
 | `SCS-Unity-Project/Assets/SCS/Core/Sessions/PoseTrack.cs` | create | writer/reader |
@@ -91,7 +91,7 @@ Recorded sessions are how SCS gets tested without the glasses: speech, vision, a
 | `RESEARCH.md` | modify | dev-only license rows for new Python packages (soundfile: bundles LGPL libsndfile), written before installing; only phase-3 owner |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Sessions/*.cs` | create | round-trip tests, synthetic builder |
 | `tools/eval/scs_eval/sessions/__init__.py` | create | session subpackage of the single Python package (created by phase-2/task-03) |
-| `tools/eval/scs_eval/sessions/labels.py` | create | the only Python `labels.csv` reader/validator |
+| `tools/eval/scs_eval/sessions/labels.py` | create | the only Python `labels.csv` reader/validator; `map_speakers_to_tracks`, `SPEAKER_TRACK_OVERLAP_MARGIN` |
 | `tools/eval/scs_eval/sessions/tracks.py` | create | manifest track registration (logic behind `session_tracks.py`) |
 | `tools/eval/scs_eval/sessions/reader.py` | create | session directory reader used by inspect and later tools |
 | `tools/eval/scs_eval/sessions/synthetic.py` | create | synthetic session generator logic |
@@ -116,7 +116,7 @@ Recorded sessions are how SCS gets tested without the glasses: speech, vision, a
 Explain the directory layout from the contract, the one-session-directory rule (events always, sensor tracks when recording; a recording starts a new session), why the manifest is rewritten on close, why CSV for pose and indexes, and the `labels.csv` schema with its derived views (onsets, VAD reference, per-person windows, placement scoring). Alternative rejected: separate label files per consumer (ASR onsets, VAD sidecar, vision labels, placement sheet) — four formats drift apart and the owner would label the same session four times. Resolve the contract's Open Questions 2–4 with the owner (record in the Change Log). Leave D5 for step 6.
 
 ### Step 2: `SessionContext`, manifest model and JSON
-Write `SessionContext` (id generation with an injected clock and random source, so tests are deterministic; session root under an injected base path; "session changed" event; begin/close). Write `SessionManifest` with `snake_case` keys and a minimal JSON writer/parser covering only the types the manifest uses (strings with escaping, numbers, booleans, flat objects, arrays of flat objects). Tests: round trip, escaping, unknown fields ignored, missing required fields fail with a clear message, `SessionContext` ids unique and directories created under the injected base. Alternative considered: Newtonsoft (dependency + license step) — keep as fallback.
+Write `SessionContext` (id generation with an injected clock and random source, so tests are deterministic; session root under an injected base path; consent fields including `eval_session`; `SessionKind`; `EventsDirectory`; `SetModels`/`Models`; "session changed" event; begin/close). Write `SessionManifest` with `snake_case` keys and a minimal JSON writer/parser covering only the types the manifest uses (strings with escaping, numbers, booleans, flat objects, arrays of flat objects). Tests: round trip, escaping, unknown fields ignored, missing required fields fail with a clear message, `SessionContext` ids unique and directories created under the injected base. Alternative considered: Newtonsoft (dependency + license step) — keep as fallback.
 
 ### Step 3: Pose and frame tracks
 Implement pose CSV writer/reader and the frame index + raw payload writer/reader (Y8 and I420 with strides normalized on write). Tests: exact timestamp round trip (no float formatting of `long`s), payload bytes identical, stride handling.
@@ -137,17 +137,19 @@ Explain the candidates (raw I420, Y8 full, Y8 reduced resolution and/or rate, JP
 ### Step 6b: Reader extension rules and `labels.csv`
 Make the reader skip unknown track names (with a log line) and fail loudly on a known name with an unknown format id. Implement `LabelsFile` (C#, the only C# label reader) and `scs_eval.sessions.labels` (Python, the only Python label reader) for both time bases, with validation (one speaker's intervals do not overlap; `end_ns > start_ns`; allowed `speaker` values). Tests in both languages on the same small fixture strings built in the test (no committed data files).
 
+Then implement the M1 `pN`→track mapping once per language (`LabelsFile.MapSpeakersToTracks`, `scs_eval.sessions.labels.map_speakers_to_tracks`). Explain the rule (greatest confirmed overlap; ambiguous or empty → `unmapped`, never guessed) and why it lives here rather than in each consumer: `vision-face-tracking` `task-05-visual-speech-activity`, `captions-anchoring` `task-04-association-v1` and `m1-evaluation` `task-01-metrics-scripts` must agree, or their numbers are not comparable. **Owner decision before first use:** the default of the overlap margin constant (`SpeakerTrackOverlapMargin` / `SPEAKER_TRACK_OVERLAP_MARGIN`, a fraction of the interval); record it in `status.md` and the KB doc. Tests in both languages on the same synthetic cases: one confirmed track; no confirmed track; two tracks within the margin; two tracks clearly apart.
+
 ### Step 7: Python tools
 `make_synthetic_session.py`: generates a session directory with a known pose trajectory, frames carrying an encoded frame counter (so replay order is checkable without a model), PCM with tones/chirps at known onsets, and `ground_truth.json`. The generator also writes a matching `labels.csv` (`p1` intervals for its tones) so label consumers can be tested without real recordings. `inspect_session.py`: validates against the contract and prints a summary (duration, rates, gaps, drops, label rows per speaker). `session_tracks.py`: adds a track entry to `manifest.json` safely (validates the path exists, refuses duplicates). All have a `--selftest`. Before adding any new Python dependency to `tools/eval/requirements.txt` (created by task-03; current versions looked up at execution time), add its dev-only `RESEARCH.md` row. Generated output goes to `artifacts/`.
 
 ### Step 8: Freeze and document
-Freeze `session-format` with `manage-contracts` (consumers in this plan listed). Write `docs/ai-knowledge/architecture/session-format.md` (layout, session directory and `SessionContext`, versioning and the track-extension rule, the `labels.csv` format and how to label a session by hand, where sessions live: the phone's app-specific storage (external `Android/data/<package>/files`, path recorded by task-03, readable with `adb pull`) and the dev drive's `recordings/` as the canonical Mac location, privacy rules, tools); link it from TECHNICAL_DESIGN; run `check-kb-index`.
+Freeze `session-format` with `manage-contracts` (consumers in this plan listed). Write `docs/ai-knowledge/architecture/session-format.md` (layout, session directory and `SessionContext` (incl. `EventsDirectory`, `SetModels`, how replay runs write `events/replay-NNN/`), the `pN`→track mapping and the chosen margin value, versioning and the track-extension rule, the `labels.csv` format and how to label a session by hand, where sessions live: the phone's app-specific storage (external `Android/data/<package>/files`, path recorded by task-03, readable with `adb pull`) and the dev drive's `recordings/` as the canonical Mac location, privacy rules, tools); link it from TECHNICAL_DESIGN; run `check-kb-index`.
 
 ## Testing
 
 - [ ] EditMode tests in steps 2–5 — `tools/unity/run-tests.sh EditMode`, XML parsed (total > 0, failed = 0)
 - [ ] Python checks (ROADMAP convention 15; reported as `pytest: N passed`, not a Unity rung): `tools/eval/.venv/bin/python -m pytest tools/eval/tests/test_sessions.py` passes; `make_synthetic_session.py --selftest`, `inspect_session.py --selftest`, `session_tracks.py --selftest` pass when run with `tools/eval/.venv/bin/python`; inspect validates a generated session including its `labels.csv`
-- [ ] EditMode: unknown-track skip, known-track bad-format failure, `LabelsFile` with both time bases, `SessionContext` behaviour
+- [ ] EditMode: unknown-track skip, known-track bad-format failure, `LabelsFile` with both time bases, `MapSpeakersToTracks` synthetic cases (same cases as the Python tests), `SessionContext` behaviour (consent and `eval_session` in the manifest, `EventsDirectory` default, `SetModels` round trip)
 - [ ] Cross-language check: the C# reader reads a Python-generated synthetic session (a manual step via a small Editor menu or test runner filter, result recorded in `status.md`). Automated EditMode tests build their own sessions in C# so they never depend on generated files
 - [ ] Rung 4 (D5 only): write benchmark ran on the S25; results recorded
 - [ ] Existing tests still pass; `pre-commit-check` passes
@@ -174,6 +176,7 @@ Freeze `session-format` with `manage-contracts` (consumers in this plan listed).
   - How does the synthetic session let a test check replay order without any vision model?
   - Why does one `labels.csv` serve ASR latency, VAD, visual activity and placement scoring, and what does `time_base` change?
   - Why does starting a recording begin a new session directory?
+  - Why is the `pN`→track mapping implemented once in this block, and what happens to an interval where two tracks overlap it about equally?
 
 ## Completion Criteria
 

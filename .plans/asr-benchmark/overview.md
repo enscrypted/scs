@@ -58,7 +58,7 @@ Build a reusable ASR evaluation toolkit (Python metrics + a standalone Android b
 - Decision traceable → task-06's `compare.py` regenerates the report table from the result data, with pytest on fixture files (task-06; `pytest: N passed`, no Unity rung); the report cites only numbers present in the result files; RESEARCH.md rows checked against what was actually used
 - WER threshold set before measuring → committed in `tools/asr-bench/README.md` by task-01; tasks 03/04 check it exists before any engine run
 - No model weights, AARs, corpus audio or recordings committed → `pre-commit-check` and `git status` review in every task; gitignore entries added in task-01/02
-- Fresh reviewer: pending (planning PR review)
+- Reviewed by fresh-context reviewer agents (Claude) and a cross-agent reviewer (Codex) on 2026-12-24 during the planning PR: 3 rounds; rounds 1–2 findings fixed and re-reviewed; round-3 findings fixed in a final pass that was not re-reviewed (3-round cap reached; see the planning PR summary)
 
 ## Phases
 
@@ -96,7 +96,8 @@ Plan branch: `plan/asr-benchmark`, cut from `origin/master` when the plan starts
 | `tools/eval/scs_eval/drift.py` | Windowed medians/p95 of RTF and latency, thermal status timeline (task-05) |
 | `tools/eval/scs_eval/sessions/labels.py` | The only Python `labels.csv` reader (from `timebase-replay` `phase-3/task-04-session-format`); reused here, not duplicated |
 | `tools/eval/scs_eval/report.py`, `results_template.md` | Results Markdown with constraint-2 metadata (task-01) |
-| `tools/eval/scs_eval/__main__.py` | CLI: `python -m scs_eval report|wer|labels-check` (task-01); `m1-evaluation` `task-01-metrics-scripts` adds subcommands and placement modules |
+| `tools/eval/scs_eval/corpus.py` | Corpus manifest schema and validator (task-01) |
+| `tools/eval/scs_eval/__main__.py` | CLI: `python -m scs_eval report|wer|labels-check|manifest-check` (task-01); `m1-evaluation` `task-01-metrics-scripts` adds subcommands and placement modules |
 | `tools/eval/tests/` | pytest tests for the package |
 | `tools/eval/requirements.txt` | Owned by `timebase-replay`; not modified by this plan (numpy, soundfile and pytest come from there; WER needs no new package) |
 | `tools/asr-bench/corpus/manifest.example.json`, `labels.example.csv` | Corpus manifest and label examples; real manifests, labels and audio live outside git |

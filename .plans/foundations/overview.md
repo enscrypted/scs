@@ -62,7 +62,7 @@ Deliver the M0 skeleton every later plan builds on: assemblies and test infrastr
 - Permissions and lifecycle → EditMode tests of every state transition and of `PermissionRequirements` ordering; a PlayMode test that a second registered permission is requested after CAMERA; device run showing CAMERA granted before the USB prompt and correct pause/resume/unplug states in logcat (task-05, rung 4; risk area: permissions, so a real device pass)
 - Measurement convention exists → `docs/measurements/README.md` with the constraint-2 template, created before the first measurement file (task-03; reviewed in the diff)
 - Unity line decided → decision record with build/run evidence from both editors in `docs/measurements/unity-line-{date}.md`, DEV_SETUP section 2 and RESEARCH updated (task-06, rung 4)
-- Fresh reviewer: pending (planning PR review)
+- Reviewed by fresh-context reviewer agents (Claude) and a cross-agent reviewer (Codex) on 2026-12-24 during the planning PR: 3 rounds; rounds 1–2 findings fixed and re-reviewed; round-3 findings fixed in a final pass that was not re-reviewed (3-round cap reached; see the planning PR summary)
 
 ## Phases
 
@@ -121,6 +121,8 @@ Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts 
 | `IBootstrapSceneContributor`, `BootstrapSceneContext` (add objects to the Bootstrap scene) | `SCS.Editor/Build/` | phase-1/task-02-build-and-deploy |
 | `IPermissionGate`, `PermissionRequirements`, `XrealSettingsSetup.ManifestPermissions` (request and declare permissions) | `SCS.Core/Permissions/`, `SCS.XREAL.Editor` | phase-3/task-05-permissions-and-lifecycle |
 | `AppStateMachine`, `AppState` | `SCS.Core/App/` | phase-3/task-05-permissions-and-lifecycle |
+| `AppStateHost` (read-only current app state + main-thread `Changed`, written only by `AppController`; lower assemblies wait on `Running` through it) | `SCS.Core/App/` | phase-3/task-05-permissions-and-lifecycle |
+| Direct package declarations `com.unity.xr.core-utils` 2.6.0, `com.unity.xr.management` 4.6.1 (SDK-less clones still resolve them) | `Packages/manifest.json` | phase-1/task-02-build-and-deploy |
 | `XrealSessionState` (is the XREAL session up?) | `SCS.XREAL/Session/` | phase-3/task-05-permissions-and-lifecycle |
 | Assembly references: `SCS.Editor` → `SCS.Core`, `SCS.Runtime` (task-04); `SCS.Runtime` → gated `SCS.XREAL`, `Unity.XR.Management` with `versionDefines` → `SCS_XREAL` (task-05); `SCS.XREAL` → `SCS.Core` (task-05) | `.asmdef` files | Later plans must not re-add these references |
 
@@ -150,6 +152,8 @@ Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts 
 | 2026-12-24 | HUD lines, permissions and (later) the event sink are registries/interfaces in `SCS.Core` | Keeps assembly references one-way (ROADMAP section 2; planning review) |
 | 2026-12-24 | License rows for `legacyinputhelpers` and the TMP font are recorded by task-02 (phase 1) | AGENTS.md constraint 4 requires them before adding; `RESEARCH.md` belongs to task-03 in phase 2 (planning review) |
 | 2026-12-24 | D1 compares 6000.0.85f2 with 6.3 LTS only; 6000.7 LTS is excluded | Newest line, not XREAL-listed, and 6.3 is supported past the demo (task-06) |
+| 2026-12-24 | `AppStateHost` in `SCS.Core` exposes the app state to `SCS.XREAL`/`SCS.Android`/`SCS.Replay` dev drivers | They may reference `SCS.Core` only; without it they would need a forbidden `SCS.Runtime` reference (planning review round 3) |
+| 2026-12-24 | task-02 declares `com.unity.xr.core-utils` and `com.unity.xr.management` directly at their locked versions, with license rows | Both arrive today only through the gitignored XREAL package, so an SDK-less clone would not compile; `xr.management` is declared in phase 1 because `Packages/*` and `RESEARCH.md` belong to task-06 in phase 3 (planning review round 3) |
 
 ## Risks
 

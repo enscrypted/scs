@@ -74,6 +74,7 @@ These types are the seam between "where data comes from" (glasses or a recording
 | `SCS-Unity-Project/Assets/SCS/Core/Sensors/PoseInterpolator.cs` | create | |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Sensors/*.cs` | create | tests and fakes |
 | `.plans/timebase-replay/contracts/sensor-samples.md` | modify | resolve open questions, Change Log, freeze |
+| `docs/ai-knowledge/architecture/sensor-samples.md` | create | KB doc for this block (links to task-01's `timebase.md`) |
 
 ### Do NOT Modify
 
@@ -115,7 +116,7 @@ Add tests asserting `drain`/`release`/`TryGetBracket` do not allocate in steady 
 
 ## Documentation / KB Updates
 
-- [ ] Add a "Sample types and sources" section to `docs/ai-knowledge/architecture/timebase.md` if task-01 has merged; otherwise note it in `status.md` for task-04 to add (that doc is task-01's file in this phase — do not edit it in parallel)
+- [ ] Create `docs/ai-knowledge/architecture/sensor-samples.md` (sample types, source drain/release semantics, ring buffers, pose interpolation) with a link to `timebase.md`; this block never edits `timebase.md`, which task-01 owns in this phase (ROADMAP convention 10). Run `check-kb-index`
 - [ ] Contract updated and frozen
 
 ## Owner Review Checklist

@@ -33,7 +33,7 @@ Turn the pipeline event log into M1 metrics on the Mac, add device performance c
   - an event reader
   - `script_ref` resolution for the canonical `labels.csv` (labels themselves are read with the existing `scs_eval.sessions.labels`, convention 3)
   - segment-to-label alignment, including the M1 `p1`-to-track mapping rule
-  - metrics: WER, first-useful-text latency, stable-text latency, live latency from `audio/vad_start` plus the VAD onset bias measured in replay (conventions 13–14), placement outcomes per final segment (five categories), anchor jitter
+  - metrics: WER, reference-checked first-useful-text latency and stable-text latency (labelled replay only), the live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)" with the VAD onset bias measured in replay (conventions 13–14), placement outcomes per final segment (five categories), anchor jitter
   - distribution summaries in the existing `stats.py`
   - an M1 report built on `report.py`
   - an `m1-report` subcommand added to the existing `scs_eval/__main__.py` (created by `asr-benchmark`)
@@ -55,25 +55,26 @@ Turn the pipeline event log into M1 metrics on the Mac, add device performance c
 <!-- Record a trip as "Tripped: {criterion} — {date}". -->
 - **Alignment.** In a pilot session, ASR segments may fail to align to `labels.csv` intervals by capture-time overlap, because segments overlap, merge, or carry a constant offset the `app/marker` events cannot explain. If that happens for more than the share of intervals the owner sets in task-01 *before* the pilot, the metric pipeline cannot be trusted. Stop and choose a different alignment with the owner (for example forced alignment of finals to the script) before computing any M1 metric.
 - **Labelled data.** Reference data (a `labels.csv` interval plus its script text) may be unobtainable for the owner-set minimum number of scripted utterances in task-03's protocol. Then M1 acceptance cannot be judged: stop and fix the data path (recorder, labelling workflow) before running more sessions.
-- **Measurement overhead.** Two A/B runs on the same live scripted session (owner-set run count each): perf sampler on vs off, and full pipeline event logging on vs off. If either changes the frame-time median or tail, or ASR first-partial latency, by more than the tolerance the owner records in task-02 before the A/B, lower the sampler rates or the event volume (for example the `vision/frame` rate), or move work off the main thread, before any soak or acceptance run. (The event writer's own cost under synthetic load was measured by `timebase-replay` `phase-4/task-08-pipeline-event-log`.)
+- **Measurement overhead.** A sampler-only check in task-02 (sampler on vs off, frame timing) and two full-pipeline A/B runs in task-03 before the soak (event logging on vs off; sampler on vs off on ASR first-partial latency), owner-set run count each. If any changes the frame-time median or tail, or ASR first-partial latency, by more than the tolerance the owner records before that run, lower the sampler rates or the event volume (for example the `vision/frame` rate), or move work off the main thread, before any soak or acceptance run. (The event writer's own cost under synthetic load was measured by `timebase-replay` `phase-4/task-08-pipeline-event-log`.)
 
 ## Verification Strategy
 
 <!-- Risk areas: privacy (transcripts in logs and reports), measurement honesty (constraint 2). -->
 - **Metrics are computed correctly.** A pytest suite over synthetic event streams and synthetic `labels.csv` files with known answers (task-01): `tools/eval/.venv/bin/python -m pytest tools/eval/tests -q`, reported as `pytest: N passed, M failed` with N > 0 and M = 0. This is Python verification, reported separately from the Unity ladder (convention 15); task-01 claims no Unity rung.
 - **The report generator refuses incomplete metadata and never emits transcript text.** pytest (task-01). Synthetic reports go only to `artifacts/`.
-- **Placement is scored per final segment with the final revision, in five categories, with the M1 `p1`-to-track mapping.** pytest cases where a partial starts in the panel and the final is anchored, or the reverse; ties broken by the latest `decision_seq`; each of the five outcomes (correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor) constructed; an ambiguous `p1` mapping excluded and counted (task-01).
-- **Live latency has an honest onset reference.** pytest cases for the VAD-onset-bias measurement (`audio/vad_start` vs labelled `start_ns` on replayed recorded sessions) and for live latency computed from `audio/vad_start`; the report generator refuses to write live latency without a stated VAD bias (task-01).
+- **Placement is scored per final segment with the final revision, in five categories, with the M1 `p1`-to-track mapping.** pytest cases where a partial starts in the panel and the final is anchored, or the reverse; ties broken by the latest `decision_seq`; each of the five outcomes (correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor) constructed; an ambiguous `p1` mapping reported as `unmapped` by the shared `map_speakers_to_tracks` function, excluded and counted (task-01).
+- **Live latency has an honest onset reference.** pytest cases for the VAD-onset-bias measurement (`audio/vad_start` vs labelled `start_ns` on replayed recorded sessions) and for the live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)"; the report generator refuses to write the proxy without a stated VAD bias, and reference-checked first useful text comes only from labelled replay (task-01).
 - **The thermal, battery and frame sampler is installed and works on device.** EditMode test that `PerfSamplerContributor` adds the sampler to the generated Bootstrap scene; rung-4 device run of a normal (non-probe) dev build: the sampler's `perf` events appear in the pulled session's `events/`, and their values are cross-checked against `adb shell dumpsys thermalservice` and `dumpsys battery` taken at the same time (task-02). Sampler logic (in `SCS.Core`) gets EditMode tests through `tools/unity/run-tests.sh EditMode`, with total > 0 and failed = 0.
-- **Sampler overhead is within tolerance.** The two A/B runs (kill criterion 3), recorded in `docs/measurements/` (task-02).
+- **Measurement overhead is within tolerance.** The sampler-only check (task-02) and the two full-pipeline A/B runs before the soak (task-03), all under kill criterion 3 and recorded in `docs/measurements/`.
+- **Recorded sessions get replay events.** task-03 runs `annotate_session.py`, `transcribe_session.py` (if D9 chose precomputed transcripts) and `captions-anchoring`'s `M1ReplayRunner` for every recorded session, and checks each `events/replay-NNN/` header (`session_kind: replay`, `models`) before computing replay metrics.
 - **M1 acceptance.**
   - The protocol is written with thresholds before any measurement, and its commit precedes the results commit.
-  - Latency and thermal distributions come only from live pipeline-mode runs (recorder off; record and pipeline mode are mutually exclusive, convention 13). Live latency is measured from `audio/vad_start` with the VAD onset bias from replay stated (convention 14). Recorded sessions feed only the replay metrics (WER, placement, jitter, VAD bias).
+  - Latency and thermal distributions come only from live pipeline-mode runs (recorder off; record and pipeline mode are mutually exclusive, convention 13). Live latency is the named proxy measured from `audio/vad_start` with the VAD onset bias from replay stated (convention 14). Recorded sessions, replayed through `M1ReplayRunner`, feed WER, reference-checked first-useful-text and stable-text latency, placement, jitter and the VAD bias.
   - Results are computed by the task-01 scripts.
   - The owner's rung-5 judgement is recorded (task-03).
   - **Measurement-honesty risk area: the owner reviews the results file against constraint 2 before commit.**
 - **Privacy.** Results files contain metrics only. A manual grep of every generated results file for transcript text runs before commit (task-01, task-03). **Risk area: real manual pass, no waiver.**
-- Fresh reviewer: pending (planning PR review)
+- Reviewed by fresh-context reviewer agents (Claude) and a cross-agent reviewer (Codex) on 2026-12-24 during the planning PR: 3 rounds; rounds 1–2 findings fixed and re-reviewed; round-3 findings fixed in a final pass that was not re-reviewed (3-round cap reached; see the planning PR summary)
 
 ## Task Summary
 
@@ -139,21 +140,22 @@ Each has a provisional answer.
 - **What counts as "first useful text"?** Provisional: an owner-set rule recorded in task-01 before any metric run, for example the first partial that contains at least one word aligned to the reference. The rule is written into every report.
 - **Which session length does the M1 protocol use?** Provisional: the owner chooses it in task-03 from observed conversational use. The soak procedure (task-02) runs at least that long.
 - **Where does reference data for live sessions come from?** Resolved (ROADMAP conventions 13–14): recorded sessions carry the canonical `labels.csv` (scripted speech plus hand-labelled short clips). Live pipeline-mode sessions have no recording, so their latency uses the pipeline's own `audio/vad_start` as the onset, corrected and qualified by the VAD onset bias measured on labelled recorded sessions in replay; `app/marker` events (from `timebase-replay` `phase-4/task-08-pipeline-event-log`'s dev marker input) mark script points and segment changes.
-- **Is anchor jitter measured in world metres or in angle as seen by the wearer?** Provisional: metres as emitted, plus angle when head pose is available in the events.
+- **Is anchor jitter measured in metres or in angle as seen by the wearer?** Provisional: metres in XR tracking space as emitted, plus angle when head pose is available in the events.
 
 ## Decisions
 
 | Date | Decision | Reason |
 |------|----------|--------|
 | 2026-12-24 | Ground truth = scripted speech plus hand-labelled short clips, in the canonical `labels.csv` | Owner choice in the planning interview; ROADMAP convention 3 |
-| 2026-12-24 | Metrics computed offline on the Mac from pulled JSONL, not on device | Keeps device overhead low; the Python ecosystem (jiwer, numpy) is already in `tools/eval` |
+| 2026-12-24 | Metrics computed offline on the Mac from pulled JSONL, not on device | Keeps device overhead low; `scs_eval` (hand-built WER, numpy statistics) is already in `tools/eval`; no jiwer |
 | 2026-12-24 | The event log moved to `timebase-replay` `phase-4/task-08-pipeline-event-log`; this plan only consumes it | Planning review: stage plans must be able to emit as they are built (ROADMAP convention 1) |
 | 2026-12-24 | Latency and thermal distributions come only from live runs with the recorder off; recorded sessions feed only replay metrics (WER, placement) | The recorder writes frames and audio, which perturbs latency and thermals (planning review) |
 | 2026-12-24 | Live latency onset = `audio/vad_start`, with the VAD onset bias measured on labelled recorded sessions in replay and stated in every report | Pipeline-mode runs have no recording and no labels (ROADMAP conventions 13–14; review round 2) |
 | 2026-12-24 | Five placement outcomes (correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor), scored on `final: true`, highest `revision`, latest `decision_seq` | Same categories as `captions-anchoring` `task-04-association-v1`; a merged "panel/abstain" bucket would hide missed anchors (review round 2) |
-| 2026-12-24 | M1 `p1`-to-track rule: `p1` maps to the confirmed track with the greatest capture-time overlap with the labelled interval; intervals with no confirmed track or a tie are excluded from placement scoring and counted | M1 has one visible speaker; the rule is per the `session-format` contract (review round 2) |
+| 2026-12-24 | M1 `p1`-to-track rule: `p1` maps to the confirmed track with the greatest capture-time overlap with the labelled interval, using the session-format contract's margin constant; intervals with no confirmed track or within the margin are `unmapped`, excluded from placement scoring and counted. Implemented once (`scs_eval.sessions.labels.map_speakers_to_tracks`, `timebase-replay` `phase-3/task-04-session-format`); this plan calls it | M1 has one visible speaker; the rule is per the `session-format` contract (review round 2) |
 | 2026-12-24 | Strict single ownership of every file in this flat plan; one KB doc per task | ROADMAP convention 10 (review round 2) |
 | 2026-12-24 | pytest results reported as Python verification, never as a Unity rung | ROADMAP convention 15 (review round 2) |
+| 2026-12-24 | Final pass after review round 3: the full-pipeline A/B runs moved from task-02 to task-03 (they need `captions-anchoring` merged); recorded sessions get replay events from `captions-anchoring`'s `M1ReplayRunner` after face annotation and (if D9) transcription; live runs report only the named proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)", reference-checked first useful text comes from labelled replay; model metadata from the events header `models`, session kind from `session_kind`/`replay_of`; WER is the hand-built `scs_eval.wer` | Review round 3: task-02 could not run full-pipeline A/B before captions existed; no replay path, model field or live usefulness reference was defined |
 
 ## Risks
 
@@ -168,10 +170,10 @@ Each has a provisional answer.
 
 ## Success Criteria
 
-- [ ] Metrics scripts compute WER, first-useful-text and stable-text latency, live latency from `audio/vad_start` with the measured VAD onset bias, five-category placement outcomes per final segment, and anchor jitter as distributions; `pytest: N passed, 0 failed` (task-01)
+- [ ] Metrics scripts compute WER, reference-checked first-useful-text and stable-text latency (labelled replay), the live proxy from `audio/vad_start` with the measured VAD onset bias, five-category placement outcomes per final segment, and anchor jitter as distributions; `pytest: N passed, 0 failed` (task-01)
 - [ ] The report generator fills constraint-2 metadata from the manifest, refuses incomplete reports and never emits transcript text (task-01)
 - [ ] The sampler is installed by `PerfSamplerContributor`; thermal, battery and frame-timing `perf` events appear in a normal device session's logs and agree with `dumpsys` cross-checks (task-02)
-- [ ] Sampler overhead A/B and event-logging overhead A/B recorded and within the owner's tolerances (task-02)
+- [ ] Sampler-only overhead check (task-02) and full-pipeline A/B runs for event logging and sampler (task-03) recorded and within the owner's tolerances
 - [ ] Soak procedure and Perfetto recording documented and run once (task-02)
 - [ ] M1 protocol with owner-set thresholds committed before measurement (task-03)
 - [ ] M1 results recorded with distributions and metadata, latency/thermal figures from recorder-off live runs only, owner rung-5 judgement included (task-03)

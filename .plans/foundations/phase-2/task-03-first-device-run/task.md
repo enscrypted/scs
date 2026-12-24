@@ -17,7 +17,7 @@ Install the SCS dev APK and launch it on the S25 + One Pro. Prove from logs that
 
 ## Why it matters
 
-The workarounds are proven only in throwaway sample apps (DEV_SETUP 8a, "An SCS APK with these changes has not been built or run yet"). Everything in M1 depends on an SCS session starting reliably. The check list becomes the regression routine after every SDK, Control Glasses, firmware or Android update (ROADMAP section 4, device workflow). The traffic record backs the amended offline rule (AGENTS.md constraint 1, D2).
+The workarounds are proven only in throwaway sample apps (DEV_SETUP 8a, "An SCS APK with these changes has not been built or run yet"). Everything in M1 depends on an SCS session starting reliably. The check list becomes the regression routine after every SDK, Control Glasses, firmware or Android update (ROADMAP section 4, device workflow). The traffic record backs the amended offline rule (AGENTS.md constraint 1, D2): the offline check is the airplane-mode run (run C) **plus** the per-UID `netstats` record (Step 5). The airplane-mode run shows the app works without Wi-Fi or mobile data; the per-UID record is what shows the app's traffic stays on the glasses link.
 
 ## Concepts you will learn
 

@@ -28,7 +28,7 @@ Every later block proves itself with tests (AGENTS.md constraint 13, verificatio
 ## Context
 
 - Assembly layout to follow: `SCS-Unity-Project/AGENTS.md` "Planned assembly layout". Create a folder only together with real content (no empty folders; constraint 6).
-- Assembly reference direction (ROADMAP section 2, binding for every later plan): `SCS.Core` references nothing; `SCS.Android`, `SCS.XREAL` and `SCS.Replay` reference `SCS.Core` only; `SCS.Runtime` is the composition root and references `SCS.Core`, `SCS.Android`, `SCS.Replay` and (gated by `SCS_XREAL`) `SCS.XREAL`; `SCS.Editor` may reference everything; test assemblies reference what they test. Hooks that lower assemblies need (HUD lines, the event sink, permissions) are interfaces or registries in `SCS.Core`. This block writes the rule into `SCS-Unity-Project/AGENTS.md` next to the planned layout, so every later asmdef change is checked against it.
+- Assembly reference direction (ROADMAP section 2, binding for every later plan): `SCS.Core` references nothing; `SCS.Android`, `SCS.XREAL` and `SCS.Replay` reference `SCS.Core` only; `SCS.Runtime` is the composition root and references `SCS.Core`, `SCS.Android`, `SCS.Replay` and (gated by `SCS_XREAL`) `SCS.XREAL`; `SCS.Editor` may reference the runtime assemblies (`SCS.Core`, `SCS.Runtime`, `SCS.Android`, `SCS.Replay`, gated `SCS.XREAL`) but never `SCS.XREAL.Editor`, which already references `SCS.Editor` (that would be a cycle); test assemblies reference what they test. Hooks that lower assemblies need (HUD lines, the event sink, permissions) are interfaces or registries in `SCS.Core`. This block writes the rule into `SCS-Unity-Project/AGENTS.md` next to the planned layout, so every later asmdef change is checked against it. The same edit records two layout facts later plans rely on (planning review round 3): (1) besides the one EditMode and one PlayMode test asmdef, tests of `SCS_XREAL`-gated code go in an extra test asmdef gated the same way (for example `SCS.Tests.EditMode.XREAL`, added by `timebase-replay` `phase-3/task-05-xreal-device-sources`); (2) generated build artifacts in gitignored folders (`Assets/Scenes/` with `Assets/Scenes.meta`, `Assets/SCS/Generated/` with its `.meta`; ROADMAP convention 7) are a deliberate exception to root constraint 6's commit-with-`.meta` rule, **pending the owner's approval** (the owner may instead ask for a root AGENTS.md amendment).
 - `Packages/manifest.json` already lists `com.unity.test-framework` 1.6.0 (the editor-bundled line; the registry's `latest` tag is 1.4.6, and the 1.4 docs are the newest published manual). Do not change it.
 - The first real code is **`ProductVersion`** in `SCS.Core` (`Assets/SCS/Core/Versioning/ProductVersion.cs`): an immutable value type that parses, compares and formats dotted version strings with an optional suffix. Examples: XREAL SDK `3.1.9`, Unity `6000.0.85f2`, Control Glasses `3.1.2.20260626155612`. Later blocks use it in the session manifest and in device info (task-04), so its tests are useful, not a placeholder.
 - `SCS.Runtime` gets a small `RuntimeInfo` static (`Assets/SCS/Runtime/Diagnostics/RuntimeInfo.cs`) exposing `Application.version`, `Application.unityVersion` and `Application.platform` as `ProductVersion`s or strings, which the PlayMode smoke test reads.
@@ -66,7 +66,7 @@ Paths in this table are repo-relative. Short paths starting with `Assets/`, `Pac
 | `tools/unity/run-tests.sh` | create | POSIX `sh`, executable |
 | `tools/unity/unity-env.sh` | create (optional) | Sourced helper |
 | `docs/ai-knowledge/development/headless-verification.md` | modify | First-run facts, script usage |
-| `SCS-Unity-Project/AGENTS.md` | modify | "Planned assembly layout": add the reference-direction rule (additive; root AGENTS.md is not changed) |
+| `SCS-Unity-Project/AGENTS.md` | modify | "Planned assembly layout": add the reference-direction rule, the gated-test-asmdef pattern (`SCS.Tests.EditMode.XREAL`) and the generated-artifact exception to constraint 6 (pending owner approval) (additive; root AGENTS.md is not changed) |
 
 ### Do NOT Modify
 
@@ -77,7 +77,7 @@ Paths in this table are repo-relative. Short paths starting with `Assets/`, `Pac
 ## Implementation Steps
 
 ### Step 1: Explain assemblies and lay out the boundary
-Explain asmdefs and why `SCS.Core` is engine-free (testability, fast compile, no main-thread coupling). Show the planned layout, the reference direction (which assembly may reference which, and why a cycle such as `SCS.XREAL` → `SCS.Runtime` → `SCS.XREAL` cannot compile), and what this block creates. Add the rule to `SCS-Unity-Project/AGENTS.md`. Alternatives rejected: a single runtime assembly (couples logic to Unity APIs); putting tests in `Assembly-CSharp` (tests cannot reference it; Test Framework docs).
+Explain asmdefs and why `SCS.Core` is engine-free (testability, fast compile, no main-thread coupling). Show the planned layout, the reference direction (which assembly may reference which, and why a cycle such as `SCS.XREAL` → `SCS.Runtime` → `SCS.XREAL` cannot compile), and what this block creates. Add the rule to `SCS-Unity-Project/AGENTS.md`, together with the gated-test-asmdef pattern and the generated-artifact exception (ask the owner to approve the exception wording; it touches constraint 6). Alternatives rejected: a single runtime assembly (couples logic to Unity APIs); putting tests in `Assembly-CSharp` (tests cannot reference it; Test Framework docs).
 
 ### Step 2: `ProductVersion` in `SCS.Core`
 Write the asmdef and `ProductVersion` (numeric components, optional suffix such as `f2`, `Preview`, `CompareTo`, `Equals`, `TryParse`, `ToString`). Explain the value-type design and how suffixes are ordered. Unity's `6000.0.85f2` has a letter channel; keep it as an opaque suffix that compares after the numbers, documented in XML comments. Show the code. Reject: `System.Version` (only 4 numeric parts, no suffix; Control Glasses has 4 parts plus Unity's letter forms).
@@ -127,6 +127,7 @@ Run an import/compile pass (rung 1) and check the log for `error CS`. Then run `
 
 - [ ] `SCS.Core.asmdef` has `noEngineReferences: true`; nothing in `SCS.Core` uses `UnityEngine`
 - [ ] The reference-direction rule is in `SCS-Unity-Project/AGENTS.md`, and the new asmdefs follow it (`SCS.Runtime` → `SCS.Core`, nothing → `SCS.Runtime`)
+- [ ] `SCS-Unity-Project/AGENTS.md` also names the gated test asmdef pattern and the generated-artifact exception to constraint 6, and the owner approved that exception
 - [ ] Every new folder and asset has its `.meta`, created by an import
 - [ ] Tests assert behavior, not implementation details; the test names read as specifications
 - [ ] The script never passes `-quit` with `-runTests` and fails on `total=0`

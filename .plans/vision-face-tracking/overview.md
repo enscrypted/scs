@@ -62,7 +62,7 @@ Deliver the vision half of the M1 pipeline: Eye frame preprocessing, a MediaPipe
 - Tracker correctness → EditMode synthetic trajectory tests (crossing, occlusion, jitter, birth/death) + PlayMode replay on an annotated session (task-04, rungs 2–3)
 - Visual activity separation → `tools/vision/eval_activity.py` on hand-labelled scripted clips in the canonical `labels.csv` (ROADMAP convention 3), ROC (NumPy) and operating point recorded (task-05; script results reported separately, replay test rung 3); live overlay check by the owner (rung 4–5)
 - Risk areas (camera capture, native interop, privacy, licensing) → real device passes in tasks 01–02, both reviews plus a re-review per AGENTS.md; task-02 records every dependency of the plan in RESEARCH.md (MediaPipe Android, the model, the Python `mediapipe` package task-03 installs) before any is added — mandatory (AGENTS.md constraint 4, ROADMAP convention 9)
-- Fresh reviewer: pending (planning PR review)
+- Reviewed by fresh-context reviewer agents (Claude) and a cross-agent reviewer (Codex) on 2026-12-24 during the planning PR: 3 rounds; rounds 1–2 findings fixed and re-reviewed; round-3 findings fixed in a final pass that was not re-reviewed (3-round cap reached; see the planning PR summary)
 
 ## Task Summary
 
@@ -117,7 +117,7 @@ Plan branch: `plan/vision-face-tracking`, cut from `origin/master`; holds these 
 ## Open Questions
 
 - Eye frame resolution and timestamp units are unknown until `timebase-replay` `phase-2/task-03-clock-domain-probe` measures them — provisional: preprocessing downscales so the long side is at most a value the owner picks in task-01 from that measurement; third-party prior art used about 640 px (unverified for this camera).
-- Is the Eye frame source delivering CPU plane pointers or GPU textures after `timebase-replay` `phase-3/task-05-xreal-device-sources`? — provisional: CPU planes via the SDK's plane accessor (the SDK reads them internally); the GPU path in task-01 is measured as an alternative, not assumed.
+- Plane sizes and strides of the frame source after `timebase-replay` `phase-3/task-05-xreal-device-sources`? — settled shape: pooled managed `byte[]` planes per the `sensor-samples` contract (the frame source copies them from the SDK's plane accessor); sizes and strides come from `phase-2/task-03-clock-domain-probe`. The GPU path in task-01 is measured as an alternative, not assumed.
 - LIVE_STREAM vs VIDEO running mode — provisional: VIDEO mode on an own single worker thread with "latest frame wins" dropping, so every result maps to a known source frame; decided in task-02 by measurement.
 - Does the GPU delegate help on the S25 with the XREAL render also on the GPU? — provisional: measure CPU and GPU delegates in task-02; blendshapes run on CPU either way (third-party/vendor statement, re-check in the docs at execution).
 - Mac (Python) vs Android outputs for the same frame will differ slightly — provisional: document tolerances in task-03; replay tests assert behaviour, not exact landmark values.
@@ -130,6 +130,7 @@ Plan branch: `plan/vision-face-tracking`, cut from `origin/master`; holds these 
 | 2026-12-24 | Editor replay uses Mac-precomputed face observations (`faces.jsonl`) rather than running a face model inside the Editor | MediaPipe has no maintained Unity Editor path for macOS arm64; precomputed tracks keep replay deterministic |
 | 2026-12-24 | Model input is RGBA, 8 bits per channel, tightly packed rows | MediaPipe's `ByteBuffer` image path accepts only RGBA, RGB and ALPHA (`AndroidPacketCreator.createImage`, source read 2026-12-24), and its RGB path pads rows to 4 bytes; RGBA removes that ambiguity (re-confirmed in task-01 for the pinned release) |
 | 2026-12-24 | Planning review: ground truth uses the canonical `labels.csv` (ROADMAP convention 3); each stage emits its own `vision/*` events through `IEventSink` (convention 1); one shared model-fetch tool (convention 6) | Review round 1 findings |
+| 2026-12-24 | Planning review round 3: frames arrive as pooled `byte[]` planes and the direct buffer is allocated in Java (`allocateDirect` + `GetDirectBufferAddress` + one `Marshal.Copy`), so no `allowUnsafeCode`; `FaceDetectionDriver` is installed idle and driven only by the source-mode owner (`M1Pipeline`, or the dev-only `VisionDevDriver` while `SourceModeGate` is `Idle`); task-05 maps `pN` labels with the shared `timebase-replay` rule (`unmapped` excluded) and scores via an Editor batch export of the real C# tracker and estimator | Round-3 reviewers: unsafe/pointer assumptions were stale; the face driver drained frames in every mode; label mapping by position diverged from the shared rule |
 | 2026-12-24 | Planning review round 2: strict file ownership (overlay host + per-block layers, one KB doc per block, single owners for root files); `IFaceResultSource` in `SCS.Core` shared by live and replay results; unknown resolution = 0; ROC with NumPy (no scikit-learn); runtime installation through a scene contributor and dev-only drivers; task-02 has split points | Review round 2 findings; ROADMAP conventions 7, 10, 15, 16 |
 
 ## Risks

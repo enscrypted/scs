@@ -58,7 +58,7 @@ Short benchmarks run on a cool phone. Captioning runs for a whole conversation w
 | `tools/asr-bench/sustained-protocol.md` | create | Pre-run checklist, conditions to record, cool-down |
 | `tools/eval/scs_eval/drift.py` | create | Windowed medians of RTF/latency, thermal status timeline |
 | `tools/eval/tests/test_drift.py` | create | Unit tests with synthetic series |
-| `tools/asr-bench/perfetto/asr-sustained.pbtx` | create | Optional trace config (CPU freq, sched, thermal) |
+| `tools/asr-bench/perfetto/asr-sustained.pbtxt` | create | Optional trace config (CPU freq, sched, thermal) |
 | `docs/measurements/asr-bench-sustained-{YYYY-MM-DD}.md` | create | Results |
 
 ### Do NOT Modify

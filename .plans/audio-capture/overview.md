@@ -53,10 +53,10 @@ Deliver the audio half of the M1 pipeline up to (not including) speech recogniti
 - Levels and VAD produce correct segments on synthetic signals and replayed sessions labelled with the canonical `labels.csv` → task-04 EditMode + PlayMode replay tests; live HUD check rung 4
 - Stage events reach `IEventSink` (`audio/chunk_gap` from task-02, `audio/vad_start`/`audio/vad_end` from task-04) with correct `capture_ns` → EditMode tests with `MemoryEventSink` in tasks 02 and 04; rung 2
 - VAD onset bias measured on labelled recorded sessions in replay → task-04 PlayMode replay + `docs/measurements/vad-onset-bias-{date}.md`; rung 3
-- Record and pipeline modes never drain the source at the same time (ROADMAP convention 13) → task-02 EditMode test of the driver gating + task-05 owner checklist
+- Record and pipeline modes never drain the source at the same time (ROADMAP convention 13), enforced through `timebase-replay`'s `SourceModeGate`: the dev driver and dev tap act only in `Idle`, the recorder track only in `Record`, `M1Pipeline` only in `Pipeline` → task-02 EditMode test of `AudioDevDriverPolicy`, task-04 tap gate test, task-05 track gate test + owner checklist
 - Audio track records and replays bit-exact; A/V offset measured → task-05 PlayMode replay test + device recording + `tools/sessions/av_sync.py` output into `docs/measurements/`; rung 4, owner clap protocol rung 5. Python checks (`design_fir.py`, `pytest` for `av_sync`) are reported separately, never as a rung (convention 15)
 - Risk areas (audio capture, native interop, timebase, privacy): every task touching them gets both reviewers and a re-review (AGENTS.md); device evidence is required, no waiver
-- Fresh reviewer: pending (planning PR review)
+- Reviewed by fresh-context reviewer agents (Claude) and a cross-agent reviewer (Codex) on 2026-12-24 during the planning PR: 3 rounds; rounds 1–2 findings fixed and re-reviewed; round-3 findings fixed in a final pass that was not re-reviewed (3-round cap reached; see the planning PR summary)
 
 ## Task Summary
 
@@ -68,7 +68,7 @@ Deliver the audio half of the M1 pipeline up to (not including) speech recogniti
 | task-04-levels-and-vad | Levels, clipping, noise floor and energy VAD | — | task-02-audio-source-bridge, task-03-resampler | task-05-audio-recording-and-av-sync |
 | task-05-audio-recording-and-av-sync | Audio track in sessions and A/V sync measurement | — | task-02-audio-source-bridge, task-04-levels-and-vad | — |
 
-Owner order: 01 → 02 → 03 → 04 → 05 (03 needs only task-01, so it can come before 02).
+Owner order: 01 → 02 → 03 → 04 → 05. Dependencies: 02 needs 01; **03 needs only 01** (not 02), so it can come before 02; 04 needs 02 and 03; 05 needs 02 and 04.
 
 **File ownership (strict, ROADMAP convention 10).** This flat plan is one phase, so no two tasks own the same file. Shared needs go through extension points instead: task-02's `AudioTaps`/`AudioSourceRegistry` (task-04's tap and task-05's recorder track plug in through their own files), `HudLines`, `RecorderTracks`. Root docs have one owner each for the whole plan: `RESEARCH.md` and `device-debugging.md` → task-01 (it also records the plan's dev-only Python packages before they are installed); `tools/eval/requirements.txt` → task-03; `TECHNICAL_DESIGN.md` → task-05. KB content is one doc per block: `audio-pipeline.md` (task-02), `audio-dsp.md` (task-03), `audio-levels-and-vad.md` (task-04), `audio-recording-and-av-sync.md` (task-05).
 
@@ -132,6 +132,7 @@ After `timebase-replay` merges, its code and KB doc are the source of truth; if 
 | 2026-12-24 | Default capture path for D4 is an own `AudioRecord` in `ScsAudio.androidlib`; `XREALAudioCapture` is the fallback | `XREALAudioCapture` gives no timestamp, calls back on a native thread and is started via the render thread (scratch probe notes; RESEARCH.md); `AudioRecord.getTimestamp` can report positions on `CLOCK_BOOTTIME` |
 | 2026-12-24 | Resample to 16 kHz mono in `SCS.Core` rather than in Java | Engine-free, unit-testable, and the owner wants to learn the DSP deeply (roadmap interview) |
 | 2026-12-24 | Planning review round 1: resampler applies the group-delay correction once and anchors output timestamps per input chunk; recorder audio is an `IRecorderTrack` adapter over the Core writer | Review findings (duplicated writer, timestamp continuity under fitted slopes) |
+| 2026-12-24 | Planning review round 3: dev driver, dev tap and probe wait on `AppStateHost.Current == Running` and act only while `SourceModeGate.Mode == Idle`; the recorder track ticks/drains only in `Record` (no double VAD events once `M1Pipeline` owns the source) | Round-3 reviewers: record/pipeline exclusion was only half-defined; lower layers could not see app state |
 | 2026-12-24 | Planning review round 2: strict file ownership (one owner per file in this one-phase plan; one KB doc per block; root-doc owners task-01/03/05); direct `ByteBuffer` transfer is the default (a `float[]` return allocates per frame); dev-only driver and tap with their own installers plus `AudioTaps`/`AudioSourceRegistry`; record mode and pipeline mode never drain together; task-04 measures VAD onset bias; task-03 now depends on task-01, task-04 on task-02 | Review findings (convention 10 strict, B2 installation, B3 allocation, B4 Python licenses, conventions 13–15) |
 
 ## Risks

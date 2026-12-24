@@ -27,12 +27,17 @@ interface EventFileHeader {
   kind: "header";
   schema_version: number;      // starts at 1; bump on any breaking change (Change Log)
   session_id: string;          // SessionContext id of the session directory this file lives in (session-format contract)
-  build_type: "dev" | "release";
+  build_type: "dev" | "release";   // "dev" = development player build or the Unity Editor (Editor replay runs)
   eval_session: boolean;       // true only when the owner started an eval session with consenting speakers
   text_allowed: boolean;       // derived: build_type == "dev" && eval_session && consent confirmed (all from SessionContext)
   clock: "CLOCK_BOOTTIME";     // timebase of every *_ns field
   file_index: number;          // rotation index, 0-based
   started_ns: number;          // clock value when the file was opened
+  session_kind: "live" | "replay" | "synthetic";  // SessionContext.SessionKind; "replay" set by SessionContext.BeginReplay
+  replay_of?: string;          // replay only: session_id of the recorded session being replayed (the file lives in its events/replay-NNN/)
+  models: { id: string; version: string; sha256: string }[];  // SessionContext.Models, set via SetModels by the composition root
+                               // (captions-anchoring task-05-m1-pipeline-wiring, from ModelProvisioner/ModelStamp); [] if none loaded;
+                               // the source of the "model" field reports need (AGENTS.md constraint 2)
 }
 
 /** Every other line. */
@@ -74,7 +79,7 @@ type Stage =
 | vision | `track` | frame timestamp | `state` (tentative/confirmed/coasting/lost), `cx`, `cy`, `size` (normalized image units) |
 | vision | `activity` | frame timestamp | `score`, `confidence` |
 | association | `decision` | first audio sample of the segment | `placement` (`anchored` / `panel` / `none`), `confidence`, `reason` (`no_face`, `face_inactive`, `own_voice_suspected`, `multiple_faces`, `low_confidence`, `ok`), `final` (bool: true when the decision concerns the segment's final text), `revision` (int: the transcript segment revision this decision was made for, from the `asr-integration` transcript model), `decision_seq` (int: starts at 0 for each `segment_id` + `revision` and increments each time association re-emits a decision for that same revision) |
-| caption | `anchor` | frame timestamp used for the anchor | `x`, `y`, `z` (world metres), `visible` |
+| caption | `anchor` | frame timestamp used for the anchor | `x`, `y`, `z` (metres in XR tracking space, before the XR Origin transform), `visible` |
 | caption | `shown` | first audio sample of the segment | `placement`, `words`, `final` (bool), `revision` and `decision_seq` (ints: copied from the `association/decision` this caption renders) |
 | perf | `thermal` | clock at sampling | `status` (0–6 per `PowerManager.THERMAL_STATUS_*`), `headroom` (float or null), `forecast_s`, `source` (`perf_sampler` or `asr_load_sampler`) |
 | perf | `battery` | clock at sampling | `level_pct`, `current_ua` (null if unavailable), `temp_dc`, `plugged` |
@@ -93,7 +98,7 @@ type Stage =
 5. Files are UTF-8 JSON Lines, one object per line, `\n` terminated. The file is rotated at the owner-set size cap. The total per-session budget is bounded and the oldest file is deleted first, with a `log/rotate` event and a logcat warning.
 6. `seq` increases by one per emit attempt within a session, across rotations, so every dropped event leaves exactly one gap, and the number of missing `seq` values equals the sum of `log/drop` `dropped` counts (tests check this). With several emitting threads, lines may be written slightly out of `seq` order; consumers sort by `seq` before gap accounting.
 7. **Additive evolution.** New event `type`s, new `data` keys and new enum values (for example a new `reason`) are additive: producers may add them (with a row in the table above and a Change Log entry), and consumers must ignore or bucket unknown values instead of failing. Removing or renaming a type, key or enum value is a breaking change and bumps `schema_version`.
-8. **Location.** Files live in the current session directory, `Application.persistentDataPath/scs/{session_id}/events/events-NNN.jsonl` (session-format contract, ROADMAP convention 2). When `SessionContext` begins a new session (for example a recording starts), the writer closes its files with `app/session_end` and opens new ones in the new session directory with a new header; `seq` restarts at 0 per session. Files are pulled with `tools/sessions/pull-session.sh` (from `timebase-replay` `phase-4/task-07-session-recorder`; `--events-only` pulls just `events/`) into a gitignored directory or the dev drive's `recordings/`. Event files are never committed.
+8. **Location.** Files live in `SessionContext.EventsDirectory`: normally the current session's `Application.persistentDataPath/scs/{session_id}/events/events-NNN.jsonl` (session-format contract, ROADMAP convention 2); during a replay run (`SessionContext.BeginReplay`, `phase-4/task-06-replay-sources`) the recorded session's `events/replay-NNN/events-NNN.jsonl`, with `session_kind: "replay"` and `replay_of` in the header, so replay events sit beside that session's labels and tracks. The replay run inherits the recorded session's consent and `eval_session`, so the text gate (requirement on `text_allowed`) is unchanged: labelled consenting replays in the Editor carry text, others do not. When `SessionContext` begins a new session or a replay (for example a recording starts), the writer closes its files with `app/session_end` and opens new ones in the new session directory with a new header; `seq` restarts at 0 per session. Files are pulled with `tools/sessions/pull-session.sh` (from `timebase-replay` `phase-4/task-07-session-recorder`; `--events-only` pulls just `events/`) into a gitignored directory or the dev drive's `recordings/`. Event files are never committed.
 9. **Revisions and placement scoring.** `revision` has one meaning on both `association/decision` and `caption/shown`: the transcript segment revision from the `asr-integration` transcript model (it changes when the segment's text changes). Association may re-emit a decision for the same revision (for example a face becomes visible); each re-emit increments `decision_seq`. A `caption/shown` event copies the `revision` and `decision_seq` of the decision it renders, so the two join exactly. Consumers score placement per `segment_id` on the decision with `final: true`, the highest `revision`, and within it the last `decision_seq`; earlier ones may be analysed as switches.
 10. **Release builds.** The event log is compiled into every build but is off by default in release builds (turned on only by an explicit owner setting, for diagnosis), and a release build's header always has `text_allowed: false`. Dev builds have it on by default.
 
@@ -157,6 +162,7 @@ All `Assets/` paths are relative to `SCS-Unity-Project/`. Every producer emits t
 |------|--------|--------|--------------------|-------------|
 | 2026-12-24 | Initial draft | -- | -- | -- |
 | 2026-12-24 | Planning review: moved to `timebase-replay` (task-08 builds the writer in M0); producers named per stage block; `final` and `revision` on `association/decision` and `caption/shown`; `multiple_faces` reason; additive rule covers enum values; files live in the session directory's `events/` and follow session switches | ROADMAP section 3 conventions 1–2; review round 1 findings | all producers and the consumer | planning review |
+| 2026-12-24 | Final planning pass: header gains `session_kind`, `replay_of`, `models`; replay runs write to `events/replay-NNN/` in the recorded session (session-format contract); `caption/anchor` coordinates are tracking space | Review round 3 findings | m1-evaluation task-01-metrics-scripts, captions-anchoring task-02/task-05 | planning review |
 | 2026-12-24 | Planning review round 2: `seq` assigned at the emit attempt so gaps equal drops; one meaning for `revision` plus `decision_seq`; `coasting` track state; `AsrLoadSampler` as a `perf/*` producer with a `source` key; release builds off by default; pulls via `pull-session.sh --events-only` | Review round 2 findings | all producers and the consumer | planning review |
 
 ---

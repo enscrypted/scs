@@ -83,7 +83,7 @@ Check that RESEARCH.md's license rows match the artifacts actually fetched (name
 
 ## Testing
 
-- [ ] `tools/eval/.venv/bin/python -m pytest tools/asr-bench/tests` passes; report `pytest: N passed, M failed`
+- [ ] `tools/eval/.venv/bin/python -m pytest -c tools/eval/pyproject.toml tools/asr-bench/tests` passes (the explicit `-c` makes these tests use the same pytest configuration as the `scs_eval` package, which `timebase-replay` `phase-2/task-03-clock-domain-probe` installs editable); report `pytest: N passed, M failed`
 - [ ] The report's table is exactly `compare.py` output on the result data (re-run and diff)
 - [ ] Every number in the report and KB doc traces to a committed result file (reviewer check)
 - [ ] `check-kb-index` passes; `pre-commit-check` passes

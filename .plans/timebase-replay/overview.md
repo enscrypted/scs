@@ -61,7 +61,7 @@ Deliver the clock abstraction, sensor sample types and interfaces, a measured XR
 - Recorder is dev-only, consented, indicated and loss-free at capture rate → task-07 device session (rung 4): drop counters zero or reported, indicator visible (owner, rung 5), release build logs the compiled-out stub; risk area (recordings/privacy) gets both reviews and a re-review
 - Event log is non-blocking, bounded, private and always installed → task-08 EditMode tests (schema round trip, privacy truth table, drops with `seq` gaps equal to `log/drop` totals, rotation, session switch), a PlayMode test of `EventLogHost` (installs the sink; release configuration stays off), plus a device run without manual setup (contributor installed the host; a marker from the dev panel present) with the writer cost recorded against the owner's tolerance and a manual privacy pass on a pulled log (risk area, no waiver)
 - Ground truth has one format → task-04 EditMode and Python selftests for `labels.csv` (both time bases, validation rules)
-- Fresh reviewer: pending (planning PR review)
+- Reviewed by fresh-context reviewer agents (Claude) and a cross-agent reviewer (Codex) on 2026-12-24 during the planning PR: 3 rounds; rounds 1–2 findings fixed and re-reviewed; round-3 findings fixed in a final pass that was not re-reviewed (3-round cap reached; see the planning PR summary)
 
 ## Phases
 
@@ -153,6 +153,7 @@ Plan branch: `plan/timebase-replay`, cut from `origin/master` when the plan star
 | 2026-12-24 | M1 `pN`→track mapping rule defined in the session-format contract | One rule for `m1-evaluation` and `captions-anchoring` tests (review round 2) |
 | 2026-12-24 | One pull script (`tools/sessions/pull-session.sh`, `--events-only`) | No duplicate pull logic (review round 2) |
 | 2026-12-24 | Installation: `EventLogHost` by a scene contributor in every build; dev tools by `[RuntimeInitializeOnLoadMethod]` drivers; phase-4 `.asmdef` edits all in task-06 | ROADMAP conventions 7 and 10 (review round 2) |
+| 2026-12-24 | Final planning pass (review round 3): `SourceModeGate` in Core (phase-4/task-07-session-recorder) arbitrates record vs pipeline vs dev-driver consumers; replay runs call `SessionContext.BeginReplay` (phase-4/task-06-replay-sources) and write `events/replay-NNN/` in the recorded session with inherited consent and `eval_session` (manifest `consent.eval_session`, phase-3/task-04-session-format); event headers carry `session_kind`, `replay_of`, `models` (`SessionContext.SetModels`); the `pN`→track mapping is implemented once in task-04 (Python and C#) with a named margin constant, outcome `unmapped`; dev drivers wait on `AppStateHost` (from `foundations` `phase-3/task-05-permissions-and-lifecycle`); marker and recorder UI surface provisional (screen-space phone button fallback); `caption/anchor` in tracking space | Review round 3 findings; ROADMAP conventions 7, 13, 14 |
 
 ## Risks
 
