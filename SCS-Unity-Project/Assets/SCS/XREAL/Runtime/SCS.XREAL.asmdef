@@ -1,0 +1,25 @@
+{
+    "name": "SCS.XREAL",
+    "rootNamespace": "SCS.XREAL",
+    "references": [
+        "Unity.XR.Management",
+        "Unity.XR.XREAL"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "SCS_XREAL"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.xreal.xr",
+            "expression": "",
+            "define": "SCS_XREAL"
+        }
+    ],
+    "noEngineReferences": false
+}
