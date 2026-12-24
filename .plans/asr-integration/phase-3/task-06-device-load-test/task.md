@@ -1,0 +1,141 @@
+# Task: Full-load device test
+
+**Plan**: Streaming ASR in the app on the capture timebase (asr-integration)
+**Phase**: 3
+**Task ID (phase-local)**: task-06
+**Task Path**: phase-3/task-06-device-load-test
+**Depends On**: phase-2/task-03-native-engine-bridge, phase-2/task-04-transcript-model
+**Issue**: none
+**Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
+**Verification rung required**: 4 (device runs with logs), with an owner rung-5 check that the glasses view stayed fluid
+**Revisit before executing**: ⚠ after `asr-benchmark` task-06 (D6 and its benchmark numbers to compare against), and check whether `m1-evaluation` task-01..03 (event log, metrics scripts, perf/thermal sampler) have merged; if not, use the minimal logging described below
+
+What may change:
+- If `m1-evaluation` tooling is merged, use its event log, sampler and scripts instead of this task's minimal logging (and do not duplicate them)
+- If `vision-face-tracking` has merged, include face landmarking in the load. If not, run the Eye camera capture alone as the vision load and record that the vision model was absent.
+
+## Objective
+
+Measure the chosen ASR configuration on the S25 under the full load M1 will impose: XREAL session and stereo render, Eye camera capture, audio capture and resampling, and ASR, all together over the owner-set session length. Record first-partial and final latency distributions, RTF, input-queue behaviour, frame timing and thermal status in `docs/measurements/asr-load-{date}.md`. Compare against the benchmark's standalone numbers and evaluate the plan's kill criteria.
+
+## Why it matters
+
+The benchmark measured the engine alone; captions only work if ASR keeps up while the glasses render and the camera streams. TECHNICAL_DESIGN requires repeating measurements "with full camera + audio + ASR + tracking + stereo render load", and the research flags sustained throttling on the S25 (about 52.6% 3DMark stability, third-party review, RESEARCH.md). This block tells us early whether M1 is feasible on the CPU or needs a smaller model or the NPU track.
+
+## Concepts you will learn
+
+- **Real-time factor vs latency.** RTF is processing time divided by audio duration; RTF below 1 means "can keep up on average" but says nothing about how long a word waits before it appears. Caption latency is measured from when speech was captured to when text appeared (first partial, final), as distributions with median and tail. Link: [sherpa-onnx documentation](https://k2-fsa.github.io/sherpa/onnx/index.html).
+- **Thermal status and headroom.** Android reports a thermal status (none → shutdown) and, on API 30+, a forecast headroom; sustained load raises both and the system throttles CPU/GPU. Logging them over a session shows whether performance degrades with heat. Link: [PowerManager.getThermalHeadroom](https://developer.android.com/reference/android/os/PowerManager#getThermalHeadroom(int)).
+- **Frame timing.** Unity's FrameTimingManager reports CPU and GPU frame times on device; dropped or long frames in the glasses are what the wearer feels. Link: [Unity FrameTimingManager](https://docs.unity3d.com/6000.0/Documentation/Manual/frame-timing-manager.html).
+- **System tracing.** Perfetto records per-thread CPU scheduling, frequencies and thermal events, which shows whether the ASR worker competes with Unity's render thread. Link: [Perfetto docs](https://perfetto.dev/docs/).
+- **Measurement hygiene.** One device and one configuration per run; battery power only (a charging hub confounds thermals, per the research digest); record every metadata field from AGENTS.md constraint 2; report distributions and sample counts; never extrapolate.
+
+## Context
+
+- Latency definitions follow `asr-benchmark` task-01 (corpus and metrics) so standalone and in-app numbers are comparable: first-partial latency = first non-empty partial emit time − speech onset (capture time); final latency = final emit time − segment end (or the reference utterance end). Speech onsets come from scripted sessions with hand-labelled onsets (owner-labelled short clips) or the scripted protocol's known timing.
+- Per-segment latency terms are stored by the transcript model (task-04); queue depth and drops come from the bridge (task-03).
+- Thermal sampling via `PowerManager` (JNI) and `adb shell dumpsys thermalservice` / `dumpsys battery` (read-only adb is fine per constraint 12). Perfetto traces are gitignored (`*.perfetto-trace`).
+- Owner sets, *before measuring*, (a) the session length for the soak run and (b) the M1 latency threshold used by the plan's kill criterion 2, from observed conversational use (TECHNICAL_DESIGN "Performance and acceptance"). Both are written at the top of the measurement file before the first run.
+- Privacy: sessions use the owner and consenting participants reading scripts; recognized text stays in local, gitignored logs; the committed measurement file contains numbers and metadata only, never transcripts.
+
+## Before You Start
+
+- [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged)
+- [ ] This task's `status.md` is not already `in-progress` or `complete`
+- [ ] Owner has set the session length and the M1 latency threshold; recorded in the measurement file header
+- [ ] Device state recorded: `ro.build.fingerprint`, glasses firmware, Control Glasses and SDK versions, Unity version, engine/model (manifest SHA), battery level at start, ambient conditions
+- [ ] Read `asr-benchmark` results and the metric definitions; ROADMAP section 7
+
+## Scope
+
+### In
+- A load-test scene or mode in the dev build (Editor-script-generated per constraint 7) that runs XREAL session + Eye capture + audio + ASR (+ face landmarking if merged), with the debug HUD
+- Minimal logging if `m1-evaluation` is not merged: a debug-level CSV/JSONL per run with per-segment latency terms, queue depth samples, drop counts, frame-timing samples and thermal status/headroom samples, all on the capture clock, written to app storage and pulled with `adb pull` (ask first)
+- Runs: (1) baseline ASR-only (glasses session idle scene) for comparison with the benchmark; (2) full load; (3) full-load soak over the owner-set session length; each repeated per the sample-count rule set in the measurement file
+- If kill criterion 1 or 2 trips: one run with the next smaller model/thread configuration from D6's candidates
+- Analysis script (`tools/asr/analyze_load.py`, venv) producing distributions (median, p90, p95, max, n) and a plot-free text summary
+- `docs/measurements/asr-load-{YYYY-MM-DD}.md` (date from `date`)
+
+### Out
+- Optimization work beyond swapping to the next smaller configuration (that becomes a follow-up decision)
+- NPU (`npu-acceleration` track)
+- End-to-end caption latency including rendering and association (`m1-evaluation` task-04)
+
+## File Ownership
+
+| File | Action | Notes |
+|------|--------|-------|
+| `SCS-Unity-Project/Assets/SCS/Editor/Asr/LoadTestSceneBuilder.cs` | create | Generates the load-test scene via `-executeMethod` |
+| `SCS-Unity-Project/Assets/Scenes/AsrLoadTest.unity` | create (generated) | Never hand-edited YAML |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Speech/AsrLoadLogger.cs` | create (only if `m1-evaluation` not merged) | Minimal run logger, dev builds only |
+| `tools/asr/analyze_load.py` | create | Distributions from run logs |
+| `tools/asr/README.md` | modify | Load-test usage |
+| `docs/measurements/asr-load-{YYYY-MM-DD}.md` | create | Results with constraint-2 metadata |
+
+### Do NOT Modify
+
+- Bridge, transcript model and Editor backend code from phase 2 (read only; fixes go through `add-defect`)
+- `m1-evaluation` files if merged (use them; do not fork them)
+
+## Implementation Steps
+
+### Step 1: Protocol first
+Write the measurement file's header before any run: purpose, owner-set session length and threshold, metadata fields, conditions (quiet room, distance, speakers reading which scripts), number of runs per condition, what counts as a valid run, and the definitions of each metric (copied by reference from asr-benchmark task-01). Explain why fixing the protocol first prevents cherry-picking.
+
+### Step 2: Load-test scene
+Generate the scene with an Editor builder (XR Origin from the bootstrap, Eye capture on, audio → resampler → recognizer → transcript model, HUD). Show the builder and explain why scenes are built by script. Build and deploy (ask before install).
+
+### Step 3: Logging
+Use `m1-evaluation` tooling if merged; else implement `AsrLoadLogger` (dev builds only, debug level, local file, no transcripts in any committed artifact). Samples are taken off the hot path (accumulate in preallocated buffers, flush on a timer). Show the record format.
+
+### Step 4: Runs
+Run baseline, full load and soak per protocol on battery power, Perfetto trace for one full-load run. Owner wears the glasses for the full-load runs and notes fluidity (rung 5, qualitative, recorded as an observation).
+
+### Step 5: Analysis and write-up
+Pull logs (ask first), run `analyze_load.py`, write distributions into the measurement file with all metadata, compare to the benchmark numbers (same metric definitions), and evaluate the plan's kill criteria explicitly (tripped or not, with the numbers). If tripped, run the next smaller configuration and record it, then stop for an owner decision.
+
+## Testing
+
+- [ ] Rung 4: device runs complete with logs pulled; logcat free of errors; queue drop counts reported
+- [ ] Analysis script has a small self-test on synthetic logs (`--selftest`), run before analysing real data
+- [ ] Measurement file has every constraint-2 field; numbers are distributions with sample counts
+- [ ] `pre-commit-check` passes (no logs, traces or transcripts staged)
+- Test data: scripted sessions with the owner/consenting participants
+
+## Documentation / KB Updates
+
+- [ ] `docs/measurements/asr-load-{date}.md`
+- [ ] `RESEARCH.md` evidence row summarizing the result with a link to the measurement file (constraint 2 wording)
+- [ ] `asr-bridge.md` KB doc: add tuning observations (thread count, chunk size) if changed
+- [ ] `check-kb-index` if KB changed
+
+## Owner Review Checklist
+
+- [ ] Protocol, threshold and session length were fixed before measuring
+- [ ] Every number has device/firmware/SDK/model/conditions/sample count, median and tail
+- [ ] Comparison with the benchmark uses identical metric definitions
+- [ ] Kill criteria evaluated explicitly, with the decision recorded
+
+Questions you should be able to answer:
+1. Why can RTF be well below 1 while captions still feel late?
+2. What changed between standalone benchmark and full load, and where did the CPU time go (Perfetto)?
+3. Did latency or RTF drift as the phone heated up over the soak run?
+4. Based on these numbers, is CPU ASR viable for M1, and what is the next lever if not?
+
+## Completion Criteria
+
+- [ ] Measurement file committed with baseline, full-load and soak distributions and full metadata
+- [ ] Kill criteria 1 and 2 evaluated and recorded (`Tripped: …` in the overview if so)
+- [ ] RESEARCH.md evidence row added
+- [ ] Changes committed on `task/asr-integration/phase-3/task-06-device-load-test` (owner OK before commit)
+- [ ] `status.md` updated
+
+### Kill Criteria
+- Plan kill criteria 1 and 2 (falls behind real time under full load; latency above the owner-set threshold), each for the chosen and the next smaller configuration → stop and decide with the owner (NPU track, D6 revisit, lighter load).
+
+## Risks, Open Questions, Decisions Needed
+
+- Risk: run-to-run variance from temperature and battery state → start each run from a recorded thermal status and battery level; report them per run.
+- Risk: Samsung battery management throttles or kills the app → "Never sleeping apps" setting per device-debugging doc (owner changes settings, not the agent).
+- Open: speech onset reference. Provisional: hand-labelled onsets on a short clip set plus scripted timing; same as asr-benchmark task-01.
+- Decision needed first: owner-set threshold and session length.

@@ -1,0 +1,149 @@
+# Task: Dev-build session recorder
+
+**Plan**: Timebase and sensor interfaces with record and replay (timebase-replay)
+**Phase**: 4
+**Task ID (phase-local)**: task-07
+**Task Path**: phase-4/task-07-session-recorder
+**Depends On**: phase-3/task-04-session-format, phase-3/task-05-xreal-device-sources
+**Issue**: none
+**Milestone**: [M0 Foundations](../../../ROADMAP.md#1-product-goal-and-milestones)
+**Verification rung required**: 4 (plus owner checks at rung 5 for the indicator and consent step)
+**Revisit before executing**: ⚠ task-04 decision D5 (frame encoding, resolution, rate) and its write-cost results; task-05's device rates
+
+What may change: default frame storage and caps; whether frames are recorded at full rate.
+
+## Objective
+
+Build a recorder, present only in development builds, that captures frames and head pose (and later audio) from the device sources into a session directory, with an explicit start/stop control, a consent confirmation step, a visible recording indicator in the glasses, size and duration caps, and a script to pull sessions to the Mac.
+
+## Why it matters
+
+Golden sessions are the test data for all of M1: replayed in the Editor they make speech, vision and association testable without the glasses. Recording people is also the most privacy-sensitive thing SCS does, so this block encodes the rules (AGENTS.md constraint 3): consent, no recordings in release builds, local storage only, never committed.
+
+## Concepts you will learn
+
+- **Compile-time exclusion.** Code inside `#if DEVELOPMENT_BUILD || UNITY_EDITOR` does not exist in a release build at all, which is stronger than a runtime flag that could be flipped.
+  - [Unity: conditional compilation](https://docs.unity3d.com/Manual/platform-dependent-compilation.html)
+  - [Debug.isDebugBuild](https://docs.unity3d.com/ScriptReference/Debug-isDebugBuild.html)
+- **App-specific storage on Android.** Files under the app's own external files directory need no storage permission, are removed when the app is uninstalled, and can be pulled with `adb pull` for debuggable builds.
+  - [Android: app-specific storage](https://developer.android.com/training/data-storage/app-specific)
+  - [Application.persistentDataPath](https://docs.unity3d.com/ScriptReference/Application-persistentDataPath.html)
+  - [adb](https://developer.android.com/tools/adb)
+- **Backpressure.** When the disk cannot keep up, a bounded queue must drop and count rather than grow until the app runs out of memory; counts make the loss visible in the manifest.
+  - [Producer–consumer problem](https://en.wikipedia.org/wiki/Producer%E2%80%93consumer_problem)
+- **Consent as a product step.** The recorder asks the wearer to confirm that everyone in view agreed before it starts, and records only the confirmation and a participant count — never names.
+
+## Context
+
+- `BackgroundSessionWriter`, track writers and the frozen `session-format` contract from task-04 (with the D5 decision); `XrealFrameSource`/`XrealPoseSource` from task-05; `ScsClock` from task-01.
+- Audio: `IAudioSource` exists but has no device implementation yet. Add an `IRecorderTrack` hook so `audio-capture` task-05 can register the audio track later without changing the recorder's core.
+- UI: the XREAL SDK's samples use a world-space canvas targeted with the phone acting as a controller ray; decide the control surface in step 1. The glasses display is visible only to the wearer, so the indicator informs the wearer; bystanders are informed verbally under the consent protocol (limitation recorded in the KB doc).
+- Risk area (recordings and privacy): fresh-context reviewer plus cross-agent reviewer, then a re-review (AGENTS.md risk areas; ROADMAP section 7).
+- Devices: installing builds and `adb pull` need the owner's OK (constraint 12).
+
+## Before You Start
+
+- [ ] task-04 and task-05 merged into the plan branch
+- [ ] This task's `status.md` is not already `in-progress` or `complete`
+- [ ] **Revisit**: read the D5 decision and write-cost results; set default caps and frame options accordingly (plan edit, owner OK)
+- [ ] Owner sets default caps (maximum duration, maximum size, minimum free storage) before step 4
+
+## Scope
+
+### In
+- `SessionRecorder` (wires sources to the writer, owns session lifecycle, fills the manifest: versions via `foundations`' runtime info, clock mapping summary, camera calibration from task-03 values, consent fields)
+- `IRecorderTrack` hook; frame and pose tracks registered by default
+- `RecorderController` UI: start → consent confirmation ("everyone in view has agreed", participant count) → recording; stop; status (elapsed, size, drops)
+- `RecordingIndicator`: head-locked marker in the glasses while recording
+- Caps: duration, size, free-storage floor; clean stop and manifest close
+- Release-build stub that logs "recorder compiled out" once
+- `tools/sessions/pull-session.sh` (lists sessions on the device, pulls one into a given local folder outside git; prints the reminder that pulls need the owner's OK)
+
+### Out
+- Audio track (`audio-capture` task-05)
+- Public-space recording (D12, M3)
+- Any upload or sharing path (never)
+
+## File Ownership
+
+| File | Action | Notes |
+|------|--------|-------|
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/SessionRecorder.cs` | create | `#if DEVELOPMENT_BUILD \|\| UNITY_EDITOR` |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/IRecorderTrack.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/RecorderController.cs` | create | UI flow |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/RecordingIndicator.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/RecorderReleaseStub.cs` | create | release builds only |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Recording/*.cs` | create | caps and lifecycle logic with fakes |
+| `tools/sessions/pull-session.sh` | create | |
+| `docs/ai-knowledge/development/session-recording.md` | create | How to record and pull a session; privacy rules, consent, limits |
+| `docs/ai-knowledge/development/device-debugging.md` | modify | one line pointing to `pull-session.sh` |
+| `docs/ai-knowledge/README.md` | modify | index row via `check-kb-index` |
+
+### Do NOT Modify
+
+- `SCS-Unity-Project/Assets/SCS/Sensors/Replay/*`, `Assets/SCS/Editor/Replay/*`, `Tests/PlayMode/*` — owned by phase-4/task-06-replay-sources
+- `Core/Sessions/*` (frozen), `XREAL/Runtime/Sensors/*` (merged)
+- `docs/ai-knowledge/architecture/session-format.md` — task-06 adds its replay section in this phase
+
+## Implementation Steps
+
+### Step 1: Explain the privacy rules and pick the control surface
+Restate constraint 3 as concrete behaviour: dev builds only, consent step, indicator, local storage, never committed, agents open media only with the owner's per-case permission. Choose the start/stop surface: world-space panel with the phone controller ray (SDK sample pattern), or another public XREAL input path; rejected: adb-triggered recording (agents must not be able to start recordings), automatic recording on launch.
+
+### Step 2: Lifecycle and caps (Core-testable logic)
+Implement the recorder state machine (idle → consent → recording → stopping → idle) and cap checks as plain C# with EditMode tests using fake sources and a fake writer: stops at duration cap, at size cap, at low storage; consent required before recording; stop always closes the manifest.
+
+### Step 3: Wire real sources and the writer
+Connect `XrealFrameSource` and `XrealPoseSource` through `IRecorderTrack` adapters into `BackgroundSessionWriter`; fill the manifest (versions, clock summary, camera block, consent fields, conditions text entered by the owner or left empty). Main thread only enqueues.
+
+### Step 4: UI and indicator
+Build the controller panel and the head-locked indicator (scene objects from code or an Editor builder script; no YAML edits). Show elapsed time, size and drops while recording.
+
+### Step 5: Release stub and exclusion check
+Add the release stub. Build a release variant with the `foundations` build script and confirm in logcat (or the build log) that the recorder is compiled out (stub line present, no recorder UI).
+
+### Step 6: Device session and pull
+Dev build, deploy (owner OK). The owner records a short consenting session (themself, or synthetic content on a monitor), stops it, and pulls it with `pull-session.sh` into the dev-drive `recordings/` (owner OK). Run `inspect_session.py` on it: monotonic times, rates, drops (agents may run the inspector; it outputs text only). Then replay it in the Editor with task-06's visualizer (if merged; otherwise record it as a follow-up check in `status.md`).
+
+## Testing
+
+- [ ] EditMode: lifecycle and cap tests — `tools/unity/run-tests.sh EditMode`, XML parsed
+- [ ] Rung 4: device session recorded; `inspect_session.py` reports zero drops or the counted drops; recorded rates match task-05's live rates
+- [ ] Rung 5 (owner): indicator visible in the glasses while recording; consent step cannot be skipped
+- [ ] Release build shows the compiled-out stub
+- [ ] Existing tests still pass; `pre-commit-check` passes
+- Test data: a short consenting or synthetic-content recording, kept outside git
+
+## Documentation / KB Updates
+
+- [ ] `docs/ai-knowledge/development/session-recording.md` (new); `check-kb-index`
+- [ ] `docs/ai-knowledge/development/device-debugging.md`: one line pointing to `pull-session.sh`
+
+## Owner Review Checklist
+
+- [ ] No recorder code in release builds (stub check done)
+- [ ] Consent step required; manifest stores only a flag and a count
+- [ ] Recordings land only in app-private storage; the pull script never targets a path inside the repo
+- [ ] Caps stop recording cleanly and the manifest closes
+- Questions you should be able to answer:
+  - Why compile the recorder out instead of hiding it behind a setting?
+  - What does the manifest record about consent, and what does it deliberately not record?
+  - What happens when the disk cannot keep up, and where would you see it?
+  - Who can see the recording indicator, and what covers bystanders?
+
+## Completion Criteria
+
+- [ ] Recorder works on device with consent, indicator, caps; session pulled and inspected
+- [ ] Release build excludes the recorder
+- [ ] Both reviews passed plus re-review (risk area)
+- [ ] Changes committed on `task/timebase-replay/phase-4/task-07-session-recorder` (owner approved)
+- [ ] `status.md` updated
+
+### Kill Criteria
+- If the recorder cannot keep up with frames plus pose at the live rate even with the D5 option chosen (drops in the device session beyond a handful at start-up, or a queue that keeps growing), the plan's second kill criterion applies.
+
+## Risks, Open Questions, Decisions Needed
+
+- Heat from recording during long sessions — note duration and any thermal warnings in `status.md`; measured properly in `m1-evaluation` task-03.
+- Phone screen locking stops the app (field notes) — keep `NeverSleep` from `foundations`.
+- Decisions needed from the owner: control surface (step 1), default caps (before step 4).

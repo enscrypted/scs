@@ -1,0 +1,148 @@
+# Task: App state machine, permissions, pause/resume
+
+**Plan**: Foundations: SCS runs on the glasses, with tests and a device loop (foundations)
+**Phase**: 3
+**Task ID (phase-local)**: task-05
+**Task Path**: phase-3/task-05-permissions-and-lifecycle
+**Depends On**: phase-2/task-03-first-device-run, phase-2/task-04-logging-and-session-info
+**Issue**: none
+**Milestone**: M0 ([ROADMAP section 1](../../../ROADMAP.md#1-product-goal-and-milestones))
+**Verification rung required**: 4 (device: state transitions and permission order in logcat), with EditMode tests (rung 2) for every transition
+**Revisit before executing**: none
+**Risk area**: permissions and device lifecycle (both reviews, then re-review)
+
+## Objective
+
+Model the app's top-level lifecycle as a small, tested state machine: `Starting`, `WaitingForPermissions`, `WaitingForGlasses`, `Running`, `Paused`, `Error`. Request Android permissions in the order XREAL needs: CAMERA before the USB permission, RECORD_AUDIO when a feature needs it. Handle pause/resume and glasses unplug/replug truthfully, and record how the device actually behaves.
+
+## Why it matters
+
+Camera, audio and XR all depend on permissions and on the glasses being present. A missing permission or a silent pause must show as an honest state, not as frozen captions (TODO.md M1–M3, "make recoverable failures visible"). XREAL's FAQ says CAMERA must be granted before the USB permission for the Eye on Android 16+, and the SDK never asks for CAMERA itself. Getting this right once means the timebase and vision plans can simply require "camera allowed".
+
+## Concepts you will learn
+
+- **Finite-state machines**: a fixed set of states and allowed transitions, each triggered by an event. Writing the lifecycle this way makes impossible states (for example "running without permission") unrepresentable, and lets every transition be unit-tested. Link: [Finite-state machine](https://en.wikipedia.org/wiki/Finite-state_machine).
+- **Android runtime permissions**: dangerous permissions (CAMERA, RECORD_AUDIO) are declared in the manifest and requested at runtime; the user can deny them, or deny them permanently. Unity wraps the request in `UnityEngine.Android.Permission` with callbacks. Links: [Request runtime permissions](https://developer.android.com/training/permissions/requesting), [Unity Permission](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Android.Permission.html).
+- **USB host permission**: the Eye is a USB (UVC) device on the glasses, and opening it needs a separate per-device USB permission dialog that runtime-permission APIs cannot pre-grant. Link: [USB host overview](https://developer.android.com/develop/connectivity/usb/host), [XREAL FAQ](https://docs.xreal.com/Frequently%20Asked%20Questions).
+- **Unity application lifecycle**: `OnApplicationPause`/`OnApplicationFocus` fire when the activity pauses. With XREAL Multi Resume disabled (a Samsung requirement), locking the phone or leaving the app pauses it. Links: [OnApplicationPause](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/MonoBehaviour.OnApplicationPause.html), [Screen.sleepTimeout](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Screen-sleepTimeout.html).
+
+## Context
+
+- Manifest permissions come from `XREALSettings.AddtionalPermissions` (sic; the SDK's spelling). `XREALManifestProvider` adds `android.permission.<entry>` per entry. Set it in `XrealSettingsSetup` (SCS > Apply Project Settings), not by hand. This block adds `CAMERA`. `audio-capture` adds `RECORD_AUDIO` when it needs it. The gate API supports registering further needs so later plans do not edit the state machine.
+- Who triggers the USB prompt: the XREAL SDK, when the RGB camera starts. The frame source arrives in `timebase-replay` task-05. To verify the order here, add a **dev-only permission check toggle** that starts and stops `XREALRGBCameraTexture` capture once CAMERA is granted, then logs the result. It never reads, stores or displays frames. Remove it, or keep it dev-only, as the owner prefers.
+- Glasses presence: the XR loader state (`XRGeneralSettings.Instance.Manager.isInitializationComplete`, `activeLoader is XREALXRLoader`, as in `LensDimmingReset`), and any XREAL callbacks for glasses connection. Read `XREALCallbackHandler` in the local package to see which events exist (read only, never copy). Record exactly what the SDK reports on unplug/replug, because the behavior is unknown.
+- Dev builds keep the screen awake (`Screen.sleepTimeout = SleepTimeout.NeverSleep`), because locking the phone pauses the app and ends mic access (scratch audio-probe note).
+- The HUD from task-04 gets a state line; `ScsLog` tag `SCS.App` logs every transition.
+- Pre-granting with `adb install -g` or `pm grant` is a device change: ask first, and don't use it for this test, which must exercise the real dialogs.
+
+## Before You Start
+
+- [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged)
+- [ ] This task's `status.md` is not already `in-progress` or `complete`
+- [ ] Read XREAL FAQ #9 (CAMERA before USB), DEV_SETUP 8 and 8a, `device-debugging.md` "Launching on the glasses", ROADMAP section 7
+- [ ] Owner present for dialogs, unplug/replug and lock tests
+
+## Scope
+
+**In**:
+- `AppStateMachine` in Core with tests.
+- `AppController` in Runtime.
+- `PermissionGate` in `SCS.Android` (with an Editor stub).
+- The `XrealSettingsSetup` CAMERA entry.
+- The dev-only camera permission check.
+- NeverSleep in dev.
+- HUD state line.
+- Device observations recorded.
+
+**Out**:
+- Frame capture (`timebase-replay`).
+- Audio capture and RECORD_AUDIO declaration (`audio-capture`).
+- In-glasses permission UI polish: prompts appear on the phone screen, and the HUD text tells the wearer to look at the phone.
+
+## File Ownership
+
+| File | Action | Notes |
+|------|--------|-------|
+| `SCS-Unity-Project/Assets/SCS/Core/App/AppState.cs`, `AppEvent.cs`, `AppStateMachine.cs` | create | Pure transitions; events in, state + reason out |
+| `SCS-Unity-Project/Assets/SCS/Android/Permissions/PermissionGate.cs` | create | `IPermissionGate` (interface in Core or Android; explain the choice), Unity `Permission` callbacks, Editor stub always granted |
+| `SCS-Unity-Project/Assets/SCS/Runtime/App/AppController.cs` | create | Feeds the machine from Unity callbacks, loader state, gate results; logs `SCS.App` |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Diagnostics/CameraPermissionCheck.cs` | create | Dev-only; start/stop capture; never touches frames |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Editor/XrealSettingsSetup.cs` | modify | Add `CAMERA` to `AddtionalPermissions` (idempotent) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Diagnostics/DebugHud.cs` | modify | State line |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Bootstrap/ScsBootstrap.cs` | modify | Create controller; NeverSleep in dev |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/BootstrapSceneBuilder.cs`, `Assets/Scenes/Bootstrap.unity` | modify (regenerated) | Only if the controller is a scene component |
+| `SCS-Unity-Project/Assets/XR/Settings/XREALSettings.asset` | modify (by the settings script) | Called out |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/App/AppStateMachineTests.cs` | create | Every transition and every rejected transition |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/App/AppControllerTests.cs` | create | Fakes for gate and loader |
+| `docs/ai-knowledge/development/device-debugging.md` | modify | Observed permission order, pause/resume, unplug/replug behavior |
+| `docs/ai-knowledge/architecture/logging-and-diagnostics.md` | modify | `SCS.App` tag and states (or a new `app-lifecycle.md`: choose and index) |
+
+### Do NOT Modify
+
+- `ProjectVersion.txt`, `Packages/*`, `DEV_SETUP.md` section 2, `RESEARCH.md` Unity table, `docs/measurements/unity-line-*`: owned by phase-3/task-06-unity-line-decision
+- `Assets/Plugins/Android/**`
+
+## Implementation Steps
+
+### Step 1: Explain states and events
+Present the state diagram: `Starting → WaitingForPermissions → WaitingForGlasses → Running ⇄ Paused`, any state `→ Error` with a reason, and recovery paths (permission granted later, glasses replugged). List events: `PermissionsResolved(granted/denied)`, `GlassesReady`, `GlassesLost`, `AppPaused`, `AppResumed`, `Fatal(reason)`. Discuss what "Running" requires. Rejected: scattered booleans (impossible combinations); Unity Animator state machines (designer tool, not testable logic).
+
+### Step 2: `AppStateMachine` with tests first
+Write `AppStateMachineTests` as a transition table (valid transitions produce the expected state; invalid ones are rejected and logged, never crash), then the machine. Engine-free.
+
+### Step 3: Permission gate
+Explain Unity's `Permission.RequestUserPermission` with `PermissionCallbacks`. These are C# delegates, not native callbacks, but they can arrive outside the expected frame, so marshal onto the main-thread queue. Implement a gate that asks for its registered permissions in order (CAMERA first), and reports granted, denied, or denied-and-don't-ask-again. Editor stub: granted. Add `CAMERA` in `XrealSettingsSetup` and re-apply settings. Verify with `aapt2 dump permissions`.
+
+### Step 4: `AppController` and the HUD state line
+Wire Unity callbacks, loader polling (low rate, no allocations) and gate results into the machine; log transitions (`SCS.App`); show the state on the HUD; set NeverSleep in dev. PlayMode tests with fake gate and loader.
+
+### Step 5: Dev-only camera permission check
+`CameraPermissionCheck` (`SCS.XREAL`, dev builds only): after `Running` and CAMERA granted, start capture once, wait for the USB dialog outcome or the first update event, log success/failure, stop. Explain why it never touches frame data (privacy; the frame source is a later block).
+
+### Step 6: Device observations
+Fresh install (owner OK; no `-g`), then run the dialog sequence. Record: dialog order (CAMERA, then the USB device prompt or prompts; re-enumeration can cause two), deny paths, re-grant via settings (owner), phone lock and unlock, home and back, glasses unplug while running, replug, Control Glasses restart. For each case, record the states and the SDK/loader signals seen in logcat. Write the results into `device-debugging.md` as observations with the full version set.
+
+## Testing
+
+- [ ] `AppStateMachineTests` (EditMode): every valid and invalid transition → "Permissions and lifecycle"
+- [ ] `AppControllerTests` (PlayMode) with fakes
+- [ ] `run-tests.sh EditMode` / `PlayMode` PASS (total > 0)
+- [ ] Device: logcat shows CAMERA granted before the USB prompt; the state sequence for each observed case is recorded (rung 4)
+- [ ] `aapt2` shows CAMERA declared
+- [ ] `pre-commit-check` passes
+- Test data: none (camera started without reading frames)
+
+## Documentation / KB Updates
+
+- [ ] `device-debugging.md` observations (with versions and date from `date`)
+- [ ] Lifecycle states and the `SCS.App` tag documented; `check-kb-index` if a new doc is added
+
+## Owner Review Checklist
+
+- [ ] No state can be "Running" while CAMERA is denied
+- [ ] Invalid transitions are logged and ignored, never thrown into Unity's loop
+- [ ] The camera check never reads, stores or shows frames, and exists only in dev builds
+- [ ] All settings changes went through `XrealSettingsSetup` and are called out
+- Questions you should be able to answer:
+  - Why must CAMERA be granted before the USB permission, and who triggers each dialog?
+  - What happens to SCS when you lock the phone, and why (Multi Resume)?
+  - What did the SDK report when you unplugged the glasses, and which state did SCS show?
+  - How would a later plan add RECORD_AUDIO without editing the state machine?
+
+## Completion Criteria
+
+- [ ] Tests pass with parsed totals; device observations recorded for every case in Step 6
+- [ ] Docs updated
+- [ ] Changes committed on `task/foundations/phase-3/task-05-permissions-and-lifecycle` (after the owner's review)
+- [ ] `status.md` updated
+
+## Kill Criteria
+
+- The USB prompt appears before CAMERA can be granted, or the camera never starts even with CAMERA granted first, after the diagnosis steps. Stop and record it as a defect against the XREAL/Android 17 setup. Camera-dependent plans wait for the owner's decision.
+
+## Risks, Open Questions, Decisions Needed
+
+- Risk: the SDK gives no explicit glasses-lost event. Mitigation: infer from loader/subsystem state, and record what is and isn't observable.
+- Risk: reinstalling revokes USB permissions (device-debugging KB). Mitigation: expected; record it.
+- Open: should `Error` be recoverable without restarting the app? Provisional: yes for permission and glasses errors (re-check loop); no for loader failure (needs a restart; HUD says so).
+- Decision needed: keep `CameraPermissionCheck` after this block (dev-only diagnostic) or remove it? Owner, at review.

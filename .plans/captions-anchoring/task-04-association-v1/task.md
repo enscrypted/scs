@@ -1,0 +1,150 @@
+# Task: Association v1: anchor or abstain for one speaker
+
+**Plan**: Captions anchored to one speaker, with a stable panel and abstain (captions-anchoring)
+**Phase**: —
+**Task ID (phase-local)**: task-04
+**Task Path**: task-04-association-v1
+**Depends On**: None within the plan (plan dependencies: `asr-integration`, `vision-face-tracking` and `audio-capture` merged)
+**Issue**: none
+**Milestone**: [M1](../../ROADMAP.md#1-product-goal-and-milestones)
+**Verification rung required**: 2 (EditMode on scripted timelines) and 3 (replay of annotated, labelled sessions)
+**Revisit before executing**: ⚠ depends on (a) the A/V offset distribution measured in `audio-capture` task-05 (sets the time tolerance when comparing audio and visual activity), (b) the visual activity operating point and unknown-state rules from `vision-face-tracking` task-05, (c) the label formats actually merged (`labels.csv` speaking intervals from `vision-face-tracking` task-05; the scripted-session script and labelling sheet with `wearer` turns from `m1-evaluation` task-02, if merged first). What may change: thresholds, tolerance window, the label loader.
+
+**Risk area**: speaker attribution. Both reviews (fresh-context reviewer and cross-agent) plus a re-review are mandatory (AGENTS.md); no waiver.
+
+## Objective
+
+Decide, for every ASR segment, whether its text is anchored to the visible face or goes to the stable panel, with an explicit confidence, an abstain state, hysteresis against flicker and a safeguard against captioning the wearer's own voice onto the visible person; and count placement outcomes against labelled sessions so `m1-evaluation` can report them.
+
+## Why it matters
+
+The product rule is to abstain rather than mis-attribute (AGENTS.md constraint 5): a wrong caption above a person does more harm than a correct line in the panel (TECHNICAL_DESIGN). The glasses microphones carry no direction cues (RESEARCH, gate 4), so attribution in M1 rests on timing plus visual speech activity. The wearer's own voice is picked up loudly by the glasses and is a top risk (ROADMAP section 6).
+
+## Concepts you will learn
+
+- **Sensor fusion with an abstain option.** Combine independent cues (audio speech activity, face presence and track confidence, visual mouth activity) into one decision. Instead of always choosing the "most likely" answer, a selective system may say "I don't know" when evidence is weak; you trade coverage (how often you anchor) for precision (how often anchors are right). Links: [Sensor fusion](https://en.wikipedia.org/wiki/Sensor_fusion), [Geifman & El-Yaniv, "Selective Classification for Deep Neural Networks"](https://arxiv.org/abs/1705.08500).
+- **Precision vs coverage.** Raising a threshold makes anchors rarer but more often correct. Plotting both across thresholds shows the trade-off and lets the owner pick an operating point deliberately rather than by accident. Link: [Precision-recall curves (scikit-learn example)](https://scikit-learn.org/stable/auto_examples/model_selection/plot_precision_recall.html).
+- **Hysteresis.** Use a higher threshold to switch into a state than to stay in it, so a noisy score near one threshold does not make captions jump between the face and the panel. The electronic analogue is the Schmitt trigger. Links: [Hysteresis](https://en.wikipedia.org/wiki/Hysteresis), [Schmitt trigger](https://en.wikipedia.org/wiki/Schmitt_trigger).
+- **Matching evidence in capture time.** A segment covers a capture-time span; visual activity samples and VAD intervals are compared within that same span, widened by the measured A/V offset tolerance, never against "the latest frame".
+
+## Context
+
+- Inputs, all on `CLOCK_BOOTTIME` capture time:
+  - `RecognizerResult` / `TranscriptSegment` spans (`asr-integration/contracts/recognizer-events.md`, task-04 transcript model): `segmentStartCaptureNs`, `segmentEndCaptureNs`, partial vs final, word times when available.
+  - VAD speech intervals and levels from `audio-capture` task-04 (`EnergyVad`).
+  - Face tracks with IDs, presence/confidence and state (tentative/confirmed/lost) from `vision-face-tracking` task-04; per-track visual activity score 0..1 with confidence and an explicit unknown state from task-05.
+- Output: an `AssociationDecision` per segment revision: `Anchored(trackId, confidence)` or `Panel(reason, confidence)` with reasons aligned to the pipeline-events contract: `no_face`, `face_inactive`, `own_voice_suspected`, `low_confidence`, `ok` (`m1-evaluation/contracts/pipeline-events.md`, `association/decision`). Add a `multiple_faces` reason if the contract allows additive keys (it says stage plans may add types, never rename); otherwise map it to `low_confidence` and note it.
+- M1 rule (plan decision): more than one confirmed face visible → abstain to the panel.
+- Wearer-voice heuristic (hypothesis to test, not a fact): the wearer's voice reaches the glasses microphones louder than a speaker a metre or more away, and the visible face shows no mouth activity while the wearer speaks. So "speech present + visible face inactive (not unknown) + level above the running speaker level" → `own_voice_suspected`. The forward-pickup level observation in RESEARCH (10–16 dB facing vs side) is single-run evidence about direction, not about the wearer's own voice; do not lean on it.
+- Partial vs final policy (provisional, overview Open Questions): a segment starts in the panel; it moves to the anchor once evidence passes the "enter" threshold; once final, its placement never changes.
+- Ground truth: scripted sessions with consenting speakers, hand-labelled speaking intervals per person including `wearer` turns (owner decision 2026-12-24). Agents read labels and `faces.jsonl` as text; they do not open the clips without the owner's per-case permission (AGENTS.md constraint 3).
+- Engine-free `SCS.Core`; deterministic, allocation-free per update; all thresholds in one settings object with named defaults.
+
+## Before You Start
+
+- [ ] `asr-integration`, `vision-face-tracking` and `audio-capture` plans merged to `master`; this task's `status.md` is not already `in-progress` or `complete`
+- [ ] Read: the recognizer-events and pipeline-events contracts (or merged KB docs), `vision-face-tracking` task-05 results (`docs/measurements/visual-activity-*.md`), `audio-capture` task-05 A/V sync results, TECHNICAL_DESIGN "Vision and speaker association"
+- [ ] At least one annotated, labelled scripted session exists (recorder + `tools/vision/` annotation + labels), including wearer turns; otherwise start with synthetic timelines and mark the replay step pending with the owner's agreement
+- [ ] **Before measuring (step 6)** the owner records in `status.md`: the maximum acceptable wrong-placement rate and the minimum acceptable anchored coverage on the scripted sessions (plan kill criterion 2), and the wearer-speech policy (step 4)
+- [ ] Execution gates: [ROADMAP section 7](../../ROADMAP.md#7-how-blocks-are-executed-learning-mode)
+
+## Scope
+
+**In:** association engine and settings, decision and reason types, wearer-voice heuristic, hysteresis and partial/final policy, placement outcome accounting against labels, EditMode tests on scripted timelines, replay-driven evaluation over labelled sessions, a precision/coverage sweep report (text).
+
+**Out:** multi-speaker attribution and overlap (M2 `association-v2`), voice continuity (M2), rendering (task-03), wiring and event emission at runtime (task-05), metric reports (`m1-evaluation` task-02).
+
+## File Ownership
+
+| File | Action | Notes |
+|------|--------|-------|
+| `SCS-Unity-Project/Assets/SCS/Core/Association/AssociationEngine.cs` | create | Per-segment decision from the evidence in its capture-time window |
+| `SCS-Unity-Project/Assets/SCS/Core/Association/AssociationSettings.cs` | create | Thresholds (enter/stay), tolerance window, minimum track confidence, wearer-level margin; named defaults with comments |
+| `SCS-Unity-Project/Assets/SCS/Core/Association/AssociationDecision.cs` | create | Placement kind, track id, confidence, reason |
+| `SCS-Unity-Project/Assets/SCS/Core/Association/EvidenceWindow.cs` | create | Collects VAD, track and activity samples for a span; overlap measures |
+| `SCS-Unity-Project/Assets/SCS/Core/Association/PlacementOutcome.cs` | create | Outcome categories and a tally (correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor) |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Association/AssociationEngineTests.cs` | create | Scripted timeline cases |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Association/PlacementOutcomeTests.cs` | create | Tally against synthetic labels |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Association/LabelledSessionReplayTests.cs` | create | Replays annotated, labelled sessions from a path in an environment variable; skipped with a clear message when absent |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Association/TestLabelLoader.cs` | create | Test-only loader for the merged label format(s) |
+| `TECHNICAL_DESIGN.md` | modify | "Vision and speaker association": record the v1 rules as implemented |
+
+### Do NOT Modify
+
+- `SCS-Unity-Project/Assets/SCS/Core/Geometry/**`, `Assets/SCS/XREAL/Runtime/Camera/**` — task-01
+- `SCS-Unity-Project/Assets/SCS/Core/Anchoring/**`, `Assets/SCS/Runtime/Anchoring/**` — task-02
+- `SCS-Unity-Project/Assets/SCS/Core/Captions/**`, `Assets/SCS/Runtime/Captions/**` — task-03
+- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `Assets/Scenes/**` — task-05
+- `Assets/SCS/Core/Speech/**`, `Assets/SCS/Core/Vision/**`, `Assets/SCS/Core/Audio/**` — earlier plans (read-only; request changes through an adaptation)
+
+## Implementation Steps
+
+### Step 1: The decision table
+Before code, the agent writes the v1 rules as a table: evidence situation → placement and reason (no face; one confirmed face active within the window; face present but inactive while speech is loud → `own_voice_suspected`; face present but activity unknown → `low_confidence`; more than one face → abstain). It explains why each row abstains or anchors, and why the asymmetry (abstain by default) follows the product rule. Alternatives rejected: a learned classifier now (no labelled data at scale yet; M2 decision D10); "anchor to whatever face is visible" (anchors the wearer's own speech).
+
+### Step 2: `EvidenceWindow` with tests
+Collect, for a span widened by the A/V tolerance, the fraction of VAD-speech time during which the track's activity is above the operating point, the track's confidence and presence fraction, and the speech level relative to a running speaker-level estimate. Tests: perfect overlap → high fraction; activity shifted by more than the tolerance → low; unknown activity samples excluded and counted separately.
+
+### Step 3: `AssociationEngine` with hysteresis and the partial/final policy
+Implement the table with enter/stay thresholds, partial segments starting in the panel, finals frozen. Show the scripted-timeline tests first: steady speaker → anchored after enough evidence; a brief activity dropout → stays anchored (hysteresis); speaker leaves frame mid-segment → partial falls back to panel but a final never jumps; two faces → panel `multiple_faces`/`low_confidence`.
+
+### Step 4: Wearer-voice safeguard (owner decision)
+Implement `own_voice_suspected`. The owner chooses the policy for such segments: show in the panel with a distinct "you?" style, or hide them. Record the choice in `status.md` and in `AssociationSettings`. Tests: loud speech + visible inactive face → never anchored, regardless of other thresholds.
+
+### Step 5: Outcome accounting
+`PlacementOutcome` tallies each final segment against labels: correct anchor, wrong anchor (labelled other or no speaker), wearer anchored (a severe class, reported separately), correct abstain (label says off-screen/wearer/unknown), missed anchor (labelled visible speaker, placed in panel). Tests on synthetic labels. These categories match what `m1-evaluation` task-02 reports.
+
+### Step 6: Replay evaluation and the operating point
+With the owner's thresholds recorded first, run `LabelledSessionReplayTests` over the labelled sessions, sweep the enter threshold, and write a text table of wrong-placement rate vs anchored coverage (sample counts included; no rounding up). The owner picks the operating point; record it in `AssociationSettings` defaults, the KB doc and `status.md`. If no threshold meets both owner limits, report plan kill criterion 2.
+
+### Step 7: Design doc update
+Update TECHNICAL_DESIGN "Vision and speaker association" with the implemented v1 rules and the measured operating point reference. Add a KB note under `docs/ai-knowledge/architecture/` (or extend task-05's pipeline doc if it exists) and run `check-kb-index`.
+
+## Testing
+
+- [ ] EditMode: `AssociationEngineTests`, `PlacementOutcomeTests` via `tools/unity/run-tests.sh EditMode`, XML parsed (`total > 0`, `failed = 0`) → overview "Association rules and abstain"
+- [ ] Replay: `LabelledSessionReplayTests` over at least the owner-set minimum number of labelled scripted segments (rung 3); report the sweep table with sample counts
+- [ ] Both reviews plus a re-review (risk area)
+- [ ] Existing tests still pass; `pre-commit-check` passes
+- Test data: synthetic timelines; consenting scripted recordings with hand labels (kept outside git; tests locate them through an environment variable and skip with a message when absent)
+
+## Documentation / KB Updates
+
+- [ ] TECHNICAL_DESIGN association section updated
+- [ ] KB note on association v1 (rules, thresholds, operating point, known failure modes)
+- [ ] `check-kb-index`
+
+## Owner Review Checklist
+
+- [ ] Every path that is not clearly "one active confirmed face" ends in the panel
+- [ ] Suspected wearer speech can never be anchored (a test proves it)
+- [ ] A final segment never changes placement
+- [ ] Thresholds and limits were recorded before the replay measurement, and the sweep table reports sample counts
+- [ ] No transcript text in logs or committed outputs
+- Questions you should be able to answer:
+  - Why does the engine prefer the panel when evidence is mixed?
+  - How does hysteresis stop captions flickering between face and panel?
+  - What evidence distinguishes the wearer speaking from the visible person speaking, and how could it fail?
+  - What did you trade when you picked the operating point?
+
+## Completion Criteria
+
+- [ ] Association v1 implemented with passing EditMode tests covering every row of the decision table
+- [ ] Replay sweep run on labelled sessions; operating point chosen by the owner and recorded
+- [ ] Wearer-speech policy chosen and enforced
+- [ ] Outcome categories ready for `m1-evaluation`
+- [ ] Documentation / KB updates done
+- [ ] Changes committed on `task/captions-anchoring/task-04-association-v1` with the owner's OK
+- [ ] `status.md` updated
+
+## Kill Criteria
+
+- Plan kill criterion 2: no enter threshold keeps the wrong-placement rate at or below the owner's maximum while keeping anchored coverage at or above the owner's minimum on the labelled sessions. Stop: M1 wiring proceeds panel-only; association returns to planning (D10).
+- The wearer-voice safeguard alone suppresses most labelled visible-speaker turns (the level heuristic cannot separate wearer from speaker). Stop: owner decides between an explicit "I'm talking" control for M1 and deferring the safeguard design to M2.
+
+## Risks, Open Questions, Decisions Needed
+
+- A/V offset unknown until `audio-capture` task-05 — provisional: tolerance window from that measurement's tail, recorded with its source.
+- Visual activity "unknown" too often (profile faces, low light) — provisional: unknown → `low_confidence` → panel; count how often.
+- Labels themselves may be imprecise at turn boundaries — provisional: ignore outcomes within a small boundary margin (owner-set), reported separately.
+- Decision needed from the owner: wearer-speech policy (step 4); wrong-placement maximum and coverage minimum (before step 6); operating point (step 6).

@@ -1,0 +1,137 @@
+# Task: Replay sources and replay clock
+
+**Plan**: Timebase and sensor interfaces with record and replay (timebase-replay)
+**Phase**: 4
+**Task ID (phase-local)**: task-06
+**Task Path**: phase-4/task-06-replay-sources
+**Depends On**: phase-3/task-04-session-format
+**Issue**: none
+**Milestone**: [M0 Foundations](../../../ROADMAP.md#1-product-goal-and-milestones)
+**Verification rung required**: 3
+**Revisit before executing**: none (task-04's frozen format is the input)
+
+## Objective
+
+Create the `SCS.Replay` assembly: file-backed implementations of `IFrameSource`, `IAudioSource` and `IPoseSource` that read a recorded or synthetic session, a replay clock with real-time, as-fast-as-possible and stepped modes, and a small Editor replay visualizer, proven by a PlayMode test.
+
+## Why it matters
+
+The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how every later M1 block (VAD, ASR, faces, association, captions) is developed and tested headlessly, and how bugs seen on device become reproducible test cases. M0 is done only when a recorded session replays in the Editor (ROADMAP section 1).
+
+## Concepts you will learn
+
+- **Simulated time.** A replay clock decides when each recorded sample is "delivered". Real-time pacing mimics the device; as-fast-as-possible makes tests quick; stepped mode lets a test advance time explicitly and check state after each step. Sample timestamps never change — only delivery pacing does.
+- **EditMode vs PlayMode tests.** EditMode tests run in the Editor without entering Play Mode (good for pure logic); PlayMode tests run frames and MonoBehaviours, which replay delivery and the visualizer need.
+  - [Unity Test Framework: Edit Mode vs Play Mode tests](https://docs.unity3d.com/Packages/com.unity.test-framework@1.4/manual/edit-mode-vs-play-mode-tests.html)
+- **Determinism.** Given the same session and stepped clock, a replay must produce exactly the same sequence every run; tests rely on that.
+- **Assembly boundaries.** `SCS.Replay` depends on `SCS.Core` only (plus Unity for the visualizer component), so it can be referenced by tests and by the app's Editor play mode without pulling in device code.
+  - [Unity: assembly definition files](https://docs.unity3d.com/Manual/assembly-definition-files.html)
+
+## Context
+
+- Contracts `sensor-samples` (frozen, task-02) and `session-format` (frozen, task-04). Session reader in `Assets/SCS/Core/Sessions/SessionReader.cs`.
+- Synthetic sessions from `tools/sessions/make_synthetic_session.py` (with `ground_truth.json`) and C#-built test sessions from task-04's test helpers.
+- Planned layout: `Assets/SCS/Sensors/Replay/` → `SCS.Replay.asmdef` (SCS-Unity-Project/AGENTS.md).
+- The PlayMode test assembly was created by `foundations` task-01; add a reference to `SCS.Replay` (a file from an earlier plan; allowed after `foundations` merged).
+
+## Before You Start
+
+- [ ] task-04 merged into the plan branch
+- [ ] This task's `status.md` is not already `in-progress` or `complete`
+- [ ] Read: both contracts, `docs/ai-knowledge/architecture/session-format.md`
+
+## Scope
+
+### In
+- `SCS.Replay.asmdef`; `ReplaySession` (opens a session, exposes tracks), `ReplayClock` (modes: real-time, as-fast-as-possible, stepped), `ReplayFrameSource`, `ReplayAudioSource`, `ReplayPoseSource` (pooled buffers, same drain/release semantics as device sources, `droppedCount` if the consumer lags)
+- `ReplayVisualizer` component + Editor menu "SCS > Replay Session…" to open a session folder and play it in a scene: pose as a moving gizmo, current frame (Y plane) on a quad, audio level bar, timeline readout
+- PlayMode test: replay a C#-built synthetic session in stepped mode and assert order, timestamps and payload identity against the ground truth
+
+### Out
+- Feeding replay into the full M1 pipeline (`captions-anchoring` task-05)
+- Audio playback through speakers (not needed; level display only)
+
+## File Ownership
+
+| File | Action | Notes |
+|------|--------|-------|
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/SCS.Replay.asmdef` | create | references `SCS.Core` |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplaySession.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayClock.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayFrameSource.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayAudioSource.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayPoseSource.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayVisualizer.cs` | create | MonoBehaviour |
+| `SCS-Unity-Project/Assets/SCS/Editor/Replay/ReplayMenu.cs` | create | Editor menu; scene objects created by script, not YAML edits |
+| `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef` | modify | reference `SCS.Replay` if the menu needs it |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Replay/ReplayTests.cs` | create | |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/*.asmdef` | modify | reference `SCS.Replay` |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Replay/ReplayClockTests.cs` | create | pure clock logic |
+
+### Do NOT Modify
+
+- `SCS-Unity-Project/Assets/SCS/Runtime/Recording/*`, `tools/sessions/pull-session.sh` — owned by phase-4/task-07-session-recorder
+- `Core/Sessions/*` — frozen format; amend via `manage-contracts` only
+- `Assets/SCS/XREAL/*`
+
+## Implementation Steps
+
+### Step 1: Explain replay and the clock modes
+Show how a recorded sample's timestamp relates to replay delivery in each mode, and why stepped mode makes tests deterministic. Alternatives rejected: replaying by Unity frame count (ties tests to frame rate), rewriting timestamps to "now" on replay (breaks the one-timebase rule and hides timing bugs).
+
+### Step 2: `ReplayClock` with EditMode tests
+Implement the three modes behind one small API (`CurrentNs`, `Advance`/`Tick(realDelta)`, `Mode`). Test each mode with a `ManualTimeSource` from task-01.
+
+### Step 3: `ReplaySession` and the three sources
+Open a session with the task-04 reader; each source delivers samples whose timestamp is at or before the replay clock's current time, through pooled buffers, honouring `drain`/`release`. Explain how audio chunk boundaries are preserved exactly as recorded.
+
+### Step 4: PlayMode test
+Build a synthetic session in a temp directory (task-04's C# helper), replay it stepped, and assert: every sample delivered once, in order, with identical timestamps and payload bytes; frame counters match the ground truth; pool fully returned at the end. Run with `tools/unity/run-tests.sh PlayMode`.
+
+### Step 5: Visualizer and menu
+`ReplayVisualizer` draws pose, frame and audio level; the Editor menu opens a session folder (a Python-generated synthetic session or, later, a device recording) and plays it in real time. Scene objects are created from code at play time (no committed scene edits needed; if a scene is needed, build it with an Editor script per constraint 7).
+
+### Step 6: Owner check
+The owner opens a synthetic session with the menu and watches the pose gizmo, frames (with visible counters) and audio level move in sync. After task-07 merges, the same check is repeated with a device recording (noted for task-07).
+
+## Testing
+
+- [ ] EditMode: `ReplayClockTests` — XML parsed
+- [ ] PlayMode: `ReplayTests` — `tools/unity/run-tests.sh PlayMode`, XML parsed (total > 0, failed = 0) — rung 3
+- [ ] Owner: visualizer replay of a synthetic session in the Editor
+- [ ] Existing tests still pass; `pre-commit-check` passes
+- Test data: synthetic sessions only (generated at test time or into `artifacts/`)
+
+## Documentation / KB Updates
+
+- [ ] `docs/ai-knowledge/architecture/session-format.md`: "Replaying a session" section (menu, modes, test helper); `check-kb-index` if the index line changes
+- [ ] `SCS-Unity-Project/AGENTS.md` assembly table already lists `SCS.Replay` — no change unless the layout differs
+
+## Owner Review Checklist
+
+- [ ] Replay never rewrites timestamps
+- [ ] Stepped replay is deterministic (test run twice gives identical results)
+- [ ] `SCS.Replay` has no reference to `SCS.XREAL` or Android code
+- Questions you should be able to answer:
+  - When would you use real-time vs as-fast-as-possible vs stepped replay?
+  - Why is replaying "by Unity frame" a bad idea for timing tests?
+  - How would you turn a bug seen on the glasses into a replay test?
+
+## Completion Criteria
+
+- [ ] `SCS.Replay` assembly with three sources and the clock; PlayMode test passing (parsed XML)
+- [ ] Owner watched a synthetic session replay in the visualizer
+- [ ] Changes committed on `task/timebase-replay/phase-4/task-06-replay-sources` (owner approved)
+- [ ] `status.md` updated
+
+### Kill Criteria
+- If replay does not reproduce recorded order and timestamps exactly, the plan's third kill criterion applies: fix the format or reader before any other plan builds on replay.
+
+## Risks, Open Questions, Decisions Needed
+
+- Large frame payloads may make real-time replay of full-resolution sessions slow in the Editor — read ahead on a background thread if needed; tests use small synthetic sessions.
+- No owner decision needed before starting.
+
+## Conflict Avoidance Notes
+
+- task-07 runs in the same phase and owns `Runtime/Recording/` and `tools/sessions/pull-session.sh`; neither task edits the other's files. The device-recording replay check happens after both merge.

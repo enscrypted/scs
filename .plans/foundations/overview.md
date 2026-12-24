@@ -1,0 +1,146 @@
+# Plan: Foundations: SCS runs on the glasses, with tests and a device loop
+
+**Status**: not-started
+**Type**: technical
+**Created**: 2026-12-24
+**Target Date**: none
+**Issue**: none
+**Base branch**: master
+**Plan branch**: plan/foundations
+**Unattended**: not checked
+**Roadmap**: [ROADMAP](../ROADMAP.md): milestone M0
+
+## Outcome
+
+**Before**: The Android 17 workarounds (glasses-network binding, Gradle flag, lens reset) have only been proven in throwaway sample apps. SCS has no scene, no build or deploy script, no test assembly, no logging and no permission handling. The owner cannot build SCS, put it on the glasses, or test its logic headlessly.
+**After**: One command builds the SCS APK and one script deploys it over wireless adb. The app starts an XREAL session on the S25 + One Pro, and its logs prove the workarounds work inside SCS itself. EditMode and PlayMode tests run headlessly and their results are parsed. A logging facade, a device/session info collector and a dev-build debug HUD exist. Permissions and app lifecycle run through a tested state machine. The Unity line is decided (D1).
+**Measure**: The TODO.md gate "SCS's own APK with the Android 17 workarounds…" is checked with logcat evidence. `tools/unity/run-tests.sh EditMode` and `PlayMode` report `total > 0, failed = 0`. `docs/measurements/first-device-run-{date}.md` exists with the full metadata (AGENTS.md constraint 2). D1 is recorded in DEV_SETUP section 2.
+**Hypothesis**: Proving the device loop and the test loop first makes every later block verifiable at rungs 2–4 instead of by guesswork, and catches Android 17/XREAL regressions in SCS's own build before any feature depends on them.
+
+## Objective
+
+Deliver the M0 skeleton every later plan builds on: assemblies and test infrastructure, build and deploy scripts, the first SCS device run (closing the TODO gate), logging and device/session info, permissions and lifecycle, and the Unity line decision.
+
+## Scope
+
+### In Scope
+- `SCS.Core`, `SCS.Runtime`, `SCS.Android` assemblies and the EditMode/PlayMode test assemblies, created with real first content
+- `tools/unity/run-tests.sh` (XML-parsing test runner) and `tools/unity/build.sh`; `tools/device/` deploy, device-info and log scripts
+- Editor build entry points (dev and release profiles) and a generated Bootstrap scene with a minimal XR rig
+- First SCS APK on device: XREAL session, `SCS.NetBind` ordering, lens reset, a Wi-Fi-off and airplane-mode run, a network-traffic record, and a reusable device check list
+- `ScsLog` facade with privacy levels, device/session info collector, dev-only head-locked debug HUD
+- App state machine, permission flow (CAMERA before USB), pause/resume and glasses unplug/replug behavior
+- Decision D1 (Unity 6000.0.85f2 vs the current 6.3 LTS), based on a throwaway build
+
+### Out of Scope
+- The timebase, sensor interfaces, recorder and replay: `timebase-replay` plan
+- Audio, ASR, vision and captions: later M1 plans
+- Migrating to Unity 6.3 if D1 chooses it: added afterwards as its own owner-approved task (plan edit), because it touches `ProjectVersion.txt`, settings and the lock file
+- Release signing, notices and distribution: `release-licensing` (outline)
+- Control Glasses patching: local, never committed (DEV_SETUP 8a)
+
+## Kill Criteria
+
+- After the full diagnosis list in `docs/ai-knowledge/development/device-debugging.md` ("Android 17 glasses-link diagnosis"), on two separate cold starts, the SCS APK still cannot create an XREAL session (`Failed to create XREAL session`, or no `Loader init success`) with the documented workarounds. Stop and revisit the Android 17 approach with the owner (wait for an XREAL release, or a different binding strategy).
+- On this machine, `tools/unity/run-tests.sh` cannot produce an NUnit results XML with `total > 0` in batchmode (license or batchmode failure that persists after the headless-verification doc's checks). Stop and switch the verification ladder to driving an open Editor with the Unity CLI; record the change in the KB.
+- In the Bootstrap scene, content is not world-locked on device with either the legacy `TrackedPoseDriver` rig or the Input System fallback. Stop: the rig assumptions are wrong and need XREAL-specific setup research before any later plan builds on head pose.
+
+## Verification Strategy
+
+- Assemblies and test runner work → `tools/unity/run-tests.sh EditMode` and `PlayMode`, results XML parsed (`total > 0`, `failed = 0`), output pasted in task-01's status (rung 2, PlayMode smoke rung 3)
+- Build is scripted and reproducible → `tools/unity/build.sh dev` and `release` exit 0 with a clean log (`error CS` absent); `aapt2 dump permissions` of both APKs recorded (task-02, rung 1 + artifact)
+- SCS runs on the glasses with the workarounds → device logcat shows `SCS.NetBind` `bindProcessToNetwork(...) -> true` before `Loader init success`, no `nr_leopard_mcu_id`, a `[SCS.XREAL] Lens dimming…` line; the owner confirms world-locked content and clear lenses on device (task-03, rungs 4 and 5; risk area: native interop, so a real device pass with no waiver)
+- Offline rule (as amended, D2) → Wi-Fi-off and airplane-mode runs plus a `dumpsys netstats` per-UID record showing app traffic only on the glasses interface (task-03)
+- Logging privacy → EditMode tests prove transcript-category messages are dropped outside dev builds and below debug level (task-04)
+- Device/session info → EditMode tests on formatting; device log line with fingerprint, Control Glasses and XREAL SDK versions (task-04, rung 4)
+- Debug HUD → PlayMode test that the HUD shows text after one frame; owner sees it head-locked in the glasses (task-04, rungs 3 and 5)
+- Permissions and lifecycle → EditMode tests of every state transition; device run showing CAMERA granted before the USB prompt and correct pause/resume/unplug states in logcat (task-05, rung 4; risk area: permissions, so a real device pass)
+- Unity line decided → decision record with build/run evidence from both editors in `docs/measurements/unity-line-{date}.md`, DEV_SETUP section 2 and RESEARCH updated (task-06, rung 4)
+- Fresh reviewer: pending (planning PR review)
+
+## Phases
+
+| Phase | Name | Tasks | Dependencies | Description |
+|-------|------|-------|--------------|-------------|
+| 1 | Loops | task-01, task-02 | None | Test infrastructure; build, scene and deploy scripts |
+| 2 | First device run | task-03, task-04 | Phase 1 | SCS on the glasses; logging, device info, HUD |
+| 3 | Lifecycle and editor line | task-05, task-06 | Phase 2 | Permissions and app states; Unity line decision |
+
+## Task Summary
+
+| Task Path | Title | Phase | Depends On | Blocks |
+|-----------|-------|-------|------------|--------|
+| phase-1/task-01-test-infrastructure | Assemblies and headless test infrastructure | 1 | — | phase-2/task-04-logging-and-session-info |
+| phase-1/task-02-build-and-deploy | Build entry points, Bootstrap scene, deploy scripts | 1 | — | phase-2/task-03-first-device-run |
+| phase-2/task-03-first-device-run | First SCS device run with the Android 17 workarounds | 2 | phase-1/task-02-build-and-deploy | phase-3/task-05-permissions-and-lifecycle, phase-3/task-06-unity-line-decision |
+| phase-2/task-04-logging-and-session-info | Logging facade, device/session info, debug HUD | 2 | phase-1/task-01-test-infrastructure | phase-3/task-05-permissions-and-lifecycle |
+| phase-3/task-05-permissions-and-lifecycle | App state machine, permissions, pause/resume | 3 | phase-2/task-03-first-device-run, phase-2/task-04-logging-and-session-info | — |
+| phase-3/task-06-unity-line-decision | Unity line decision (D1) | 3 | phase-2/task-03-first-device-run | — |
+
+## Branch Convention
+
+Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts (the plan files are already on `master` after the planning PR; ROADMAP section 7). Task branches: `task/foundations/{task-path}`, cut from the plan branch tip and merged back (`--no-ff`) after review and the owner's OK. One PR, plan branch to `master`, at completion (plan-lifecycle.md sections 6 and 8).
+
+## Key Files
+
+| File/Directory | Relevance |
+|----------------|-----------|
+| `SCS-Unity-Project/AGENTS.md` | Planned assembly layout, native bridge pattern, XREAL runtime facts |
+| `SCS-Unity-Project/Assets/SCS/Editor/ProjectSettingsSetup.cs` | Reviewed settings; build scripts call it before building |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Editor/XrealSettingsSetup.cs` | XREAL loader on Android, Support Multi Resume off; task-05 adds manifest permissions here |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/LensDimmingReset.cs` | Lens reset proven for the first time in SCS by task-03 |
+| `SCS-Unity-Project/Assets/Plugins/Android/ScsGlassesNet.androidlib/` | Glasses-network binding (`SCS.NetBind`) proven by task-03 |
+| `SCS-Unity-Project/Assets/Plugins/Android/gradleTemplate.properties` | `android.uniquePackageNames=false` for the XREAL AARs |
+| `SCS-Unity-Project/Packages/manifest.json` | test-framework 1.6.0 already present; task-02 may declare `com.unity.xr.legacyinputhelpers` explicitly at its locked version |
+| `docs/ai-knowledge/development/headless-verification.md` | Test commands, exit codes, zero-test trap; updated with first-run facts |
+| `docs/ai-knowledge/development/device-debugging.md` | Wireless adb, logcat, Android 17 diagnosis; gains the device check list |
+| `tools/unity/`, `tools/device/` | New scripts (this plan) |
+
+## Defects
+
+| Defect Task | Title | Severity | Found During | Blocks |
+|-------------|-------|----------|--------------|--------|
+
+## Open Questions
+
+- Does Unity's legacy `TrackedPoseDriver` (`com.unity.xr.legacyinputhelpers`, already resolved transitively at 2.1.12) drive the camera from XREAL head pose with the legacy input handler (`activeInputHandler: 0`)? Provisional: yes, through the XR input subsystem. If task-03 shows otherwise, add `com.unity.inputsystem` (current version and license checked at that time) and use the Input System `TrackedPoseDriver`.
+- Does Unity's Build And Run auto-launch (an `adb shell am start`) enter the glasses session? Provisional: unverified, so `deploy.sh` installs only and the owner launches from Control Glasses; task-03 tries `am start` once and records the result.
+- How should build-time versions (XREAL package version, git commit) reach the runtime? Provisional: a build preprocessor writes a small gitignored JSON into `StreamingAssets` (task-04 decides and explains).
+- Can the Wi-Fi-off check be observed without wireless adb? Provisional: yes, by reading the device's logcat buffer after Wi-Fi reconnects (`adb logcat -d`), with a larger buffer if the owner approves (task-03).
+- Is a TextMeshPro Essentials import needed for the HUD in batchmode? Provisional: yes, once. Import it in the Editor UI (the batchmode import is asynchronous and was unreliable in the scratch project), commit the assets with their `.meta` files, and record the bundled font's license (task-04).
+
+## Decisions
+
+| Date | Decision | Reason |
+|------|----------|--------|
+| 2026-12-24 | Bootstrap rig uses XR Core Utils `XROrigin` with the legacy `TrackedPoseDriver` and no XR Interaction Toolkit | Avoids adding XRI, Input System and hand-tracking samples for a captioning app that needs only head pose; the fallback is recorded under Open Questions |
+| 2026-12-24 | `deploy.sh` never installs without an explicit owner confirmation, and never runs `adb tcpip`/`adb usb` | AGENTS.md constraint 12 |
+| 2026-12-24 | A Unity 6.3 migration, if chosen, becomes its own task | Keeps task-06 a decision block; editor changes are separate reviewed commits |
+
+## Risks
+
+- Batchmode license or lock problems block headless tests → the headless-verification doc's checks; kill criterion 2
+- A Unity build regenerates or reorders `ProjectSettings/*` → every settings change is called out in the task report (AGENTS.md "Things to Avoid" 3), and settings are changed only through `ProjectSettingsSetup`/`XrealSettingsSetup`
+- The Android 17 workarounds behave differently inside SCS than in the samples (manifest merge order, provider authority) → task-03 checks the merged manifest with `aapt2 dump xmltree`, and runs the diagnosis list
+- Wireless adb drops during device tests → `tools/device/` scripts detect a missing device and print the mDNS/`dns-sd` recovery steps from the KB
+- PlayMode tests in the Editor with the Android target and XR loader configured behave unexpectedly → the PlayMode smoke test runs without XR; XR-dependent behavior is verified on device
+
+## Success Criteria
+
+- [ ] `tools/unity/run-tests.sh EditMode` and `PlayMode` report `total > 0`, `failed = 0`
+- [ ] `tools/unity/build.sh dev|release` produce APKs; `aapt2` permissions recorded
+- [ ] TODO.md gate "SCS's own APK with the Android 17 workarounds…" checked with logcat evidence
+- [ ] Wi-Fi-off and airplane-mode runs and the per-UID traffic record are in `docs/measurements/first-device-run-{date}.md`
+- [ ] Device check list in `device-debugging.md`, reusable after any SDK, Control Glasses, firmware or Android update
+- [ ] `ScsLog` privacy gating, device/session info and HUD tested (EditMode/PlayMode) and seen on device
+- [ ] App state machine tested; CAMERA-before-USB order and pause/resume/unplug behavior recorded from the device
+- [ ] D1 decided and recorded (DEV_SETUP section 2, RESEARCH, ROADMAP D1 row)
+- [ ] All tests pass
+- [ ] Required KB / documentation updates are complete or explicitly marked not needed
+- [ ] No regressions in existing functionality (settings scripts, lens reset, network binding)
+
+## References
+
+- **Related plans**: [ROADMAP](../ROADMAP.md); next: [`timebase-replay`](../timebase-replay/overview.md)
+- **Design / spec docs**: [TECHNICAL_DESIGN](../../TECHNICAL_DESIGN.md), [DEV_SETUP](../../DEV_SETUP.md) sections 2, 8a, 11, [RESEARCH](../../RESEARCH.md) hardware gates and Unity versions, [TODO](../../TODO.md) section 0
+- Concept links in the task files were checked on 2026-12-24

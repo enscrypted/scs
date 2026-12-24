@@ -1,0 +1,137 @@
+# Face Observations Contract
+
+**Status**: draft
+**Created**: 2026-12-24
+**Frozen**: N/A
+**Last Updated**: 2026-12-24
+**Source of Truth**: this file (after the plan merges: the `SCS.Core` types and the vision KB doc)
+**Plan**: Vision: faces in Eye frames, tracking, and visual speech activity (vision-face-tracking)
+**Consumed By**: task-02-face-landmarker-bridge (produces, device), task-03-session-face-annotation (produces, Mac `faces.jsonl`), task-04-face-tracker (reads), task-05-visual-speech-activity (reads), captions-anchoring task-02 and task-04 (read)
+**Reviewed by**: —
+
+---
+
+## Overview
+
+Defines what one face observation is, for one source Eye frame, regardless of who produced it (the Android landmarker bridge live, or the Mac annotator offline for a recorded session). The tracker, visual activity and anchoring code read only this shape, so device and replay paths are interchangeable.
+
+---
+
+## Type Definitions
+
+Canonical shape (TypeScript notation per the harness template; the C# types live in `SCS.Core`, engine-free, `System.Numerics` where vectors are needed).
+
+```typescript
+/**
+ * All face observations from one processed source frame.
+ * Producer: Android landmarker bridge (task-02) or Mac annotator (task-03).
+ * Consumer: face tracker, visual activity, anchoring.
+ */
+interface FaceFrameResult {
+  frame_capture_ns: number;     // capture time of the SOURCE Eye frame on the SCS MonotonicClock (CLOCK_BOOTTIME ns), mapped per timebase-replay
+  frame_index: number;          // source frame sequence number from the frame source (gaps allowed)
+  result_ns: number;            // time the result became available on the same clock (device only; Mac annotator writes -1)
+  image_width: number;          // width of the ORIGINAL Eye frame in pixels
+  image_height: number;         // height of the ORIGINAL Eye frame in pixels
+  model_input_width: number;    // width of the downscaled image fed to the model
+  model_input_height: number;
+  producer: "android-mediapipe" | "mac-mediapipe" | "synthetic";
+  model_id: string;             // model file name + SHA-256 prefix, e.g. "face_landmarker.task@ab12cd34"
+  faces: FaceObservation[];     // empty array = no face found (still emitted, so "no face" is distinguishable from "not processed")
+}
+
+interface FaceObservation {
+  index: number;                // order within this frame result (NOT a track id; tracks come from task-04)
+  bbox: NormRect;               // tight box around all landmarks, normalised to the ORIGINAL frame
+  presence: number;             // 0..1 face presence/confidence as reported by the model (or derived; document which)
+  landmarks: NamedPoint[];      // subset only (see Behavioral Requirements 4)
+  blendshapes: { [name: string]: number }; // subset incl. "jawOpen", "mouthClose", "mouthFunnel", "mouthPucker" when enabled; empty if disabled
+  head_yaw_deg?: number;        // optional, from the model's facial transformation matrix when enabled; null otherwise
+}
+
+interface NormRect { x: number; y: number; w: number; h: number; } // top-left origin, x right, y down, 0..1 of original frame
+
+interface NamedPoint {
+  name: string;                 // stable SCS name, e.g. "lip_upper_inner", "lip_lower_inner", "mouth_left", "mouth_right", "eye_left_outer", "eye_right_outer", "nose_tip"
+  mp_index: number;             // MediaPipe face mesh landmark index it came from (documented mapping table in the KB doc)
+  x: number; y: number;         // normalised to the ORIGINAL frame, top-left origin
+  z: number;                    // model's relative depth value, unitless; not metric
+}
+```
+
+On disk (Mac annotator, and optionally the device recorder later): one `FaceFrameResult` per line in `faces.jsonl` inside the session directory, sorted by `frame_capture_ns`.
+
+---
+
+## Behavioral Requirements
+
+1. `frame_capture_ns` is the source frame's capture time, never the time the result arrived. Consumers match observations to audio and pose by this field only.
+2. A processed frame with no faces produces a `FaceFrameResult` with `faces: []`. A frame that was dropped (worker busy) produces nothing; consumers infer gaps from `frame_index`/time.
+3. Coordinates are normalised to the original Eye frame (not the downscaled model input), top-left origin, so anchoring can apply camera intrinsics measured for the original resolution. Producers undo any letterboxing/cropping.
+4. The landmark subset is fixed by name; the mapping from MediaPipe mesh indices to SCS names is defined once (KB doc table) and shared by Java and Python producers. Adding a point is an additive change (Change Log).
+5. Mirroring: no horizontal flip anywhere. If a producer's image source is mirrored, it un-mirrors before emitting.
+6. Blendshape names use MediaPipe's names unchanged; values are 0..1 as reported.
+7. Producers never include face crops, embeddings or any identity information.
+8. Device producer: results are delivered to C# through a polled queue drained on the main thread; no per-result JNI callback into managed code.
+9. `model_id` changes whenever the model file changes; replay tests record it.
+
+---
+
+## Examples
+
+### Happy Path
+
+```json
+{"frame_capture_ns": 81234567890123, "frame_index": 1520, "result_ns": 81234612000000, "image_width": 0, "image_height": 0,
+ "model_input_width": 0, "model_input_height": 0, "producer": "android-mediapipe", "model_id": "face_landmarker.task@ab12cd34",
+ "faces": [{"index": 0, "bbox": {"x": 0.41, "y": 0.22, "w": 0.18, "h": 0.27}, "presence": 0.97,
+   "landmarks": [{"name": "lip_upper_inner", "mp_index": 13, "x": 0.50, "y": 0.40, "z": -0.01}],
+   "blendshapes": {"jawOpen": 0.12}, "head_yaw_deg": -8.0}]}
+```
+
+(Width/height values are placeholders: real values come from `timebase-replay` task-03's measurement. Landmark index shown is illustrative; the authoritative mapping is fixed in task-02.)
+
+### Edge Case: no face in a processed frame
+
+```json
+{"frame_capture_ns": 81234601223456, "frame_index": 1521, "result_ns": -1, "image_width": 0, "image_height": 0,
+ "model_input_width": 0, "model_input_height": 0, "producer": "mac-mediapipe", "model_id": "face_landmarker.task@ab12cd34", "faces": []}
+```
+
+---
+
+## Producer and Consumers
+
+| Task or component | Role | Key Files |
+|------|------|-----------|
+| task-02-face-landmarker-bridge | Producer (device) | `Assets/Plugins/Android/ScsVision.androidlib/`, `Assets/SCS/Android/Vision/` |
+| task-03-session-face-annotation | Producer (Mac, `faces.jsonl`) | `tools/vision/annotate_session.py` |
+| task-04-face-tracker | Consumer | `Assets/SCS/Core/Vision/` |
+| task-05-visual-speech-activity | Consumer | `Assets/SCS/Core/Vision/` |
+| captions-anchoring task-02, task-04 | Consumer | `Assets/SCS/Core/Association/`, anchoring code |
+
+---
+
+## Verification Approach
+
+- EditMode test parses the example JSON lines into the C# types and round-trips them
+- task-03 validation script checks every line of a `faces.jsonl` against this contract (field presence, ranges, sorted timestamps)
+- task-03 parity script compares device-logged and Mac-produced observations for the same recorded frames
+- Review checklist: coordinates normalised to the original frame, capture time used, no identity data
+
+---
+
+## Change Log
+
+| Date | Change | Reason | Affected Consumers | Approved By |
+|------|--------|--------|--------------------|-------------|
+| 2026-12-24 | Initial draft | -- | -- | -- |
+
+---
+
+## Open Questions
+
+1. Exact landmark subset and MediaPipe index mapping — resolve in task-02 step 1 from the current Face Landmarker docs/model.
+2. Whether `presence` comes from the model directly or is derived (Face Landmarker exposes face presence via confidence thresholds) — resolve in task-02.
+3. Whether `head_yaw_deg` (from the facial transformation matrix output) is cheap enough to enable — resolve in task-02 by measurement; keep optional.
+4. Sentinel for unknown original resolution in synthetic sessions — resolve with `timebase-replay`'s frame sample type.
