@@ -82,7 +82,7 @@ The Editor has no XREAL Eye camera, glasses microphone or real 6DoF (the SDK com
 
 ## Known Risks
 
-- **Android 17**: XREAL lists Android 17 as unverified; a community report shows SDK init failing when the glasses socket routes over Wi-Fi. Wireless adb needs Wi-Fi on, so the first glasses test runs with Wi-Fi on and off (`device-debugging.md`)
+- **Android 17**: XREAL lists it as unverified. The SDK works on the S25 only with workarounds: a local, never-distributed Control Glasses patch, the app's glasses-network binding and a Gradle flag (`DEV_SETUP.md` section 8a). Recheck after any SDK, Control Glasses, firmware or Android update
 - The glasses expose a 2-channel mic stream; whether it carries usable direction cues is unproven (`RESEARCH.md`)
 
 ## Things to Avoid

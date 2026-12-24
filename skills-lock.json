@@ -1,8 +1,8 @@
 {
   "lockfileVersion": 2,
-  "generatedAt": "2026-12-23",
-  "frameworkCommit": "788d3fe78e35eac68f05bcabfa71cba5c8edaeb7",
-  "frameworkVersion": "2.0.1",
+  "generatedAt": "2026-12-24",
+  "frameworkCommit": "ac34862e6ae1c922c0e6771c49e54d4f8dfbaa4a",
+  "frameworkVersion": "2.0.2",
   "skills": {
     "add-defect": {
       "origin": "framework",

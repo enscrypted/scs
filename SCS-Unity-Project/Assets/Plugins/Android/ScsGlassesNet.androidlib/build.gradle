@@ -1,0 +1,27 @@
+// Gradle module for ScsGlassesNet.androidlib. Unity 6000.0 generates a build.gradle for an
+// .androidlib that has none; this explicit one pins the namespace and source layout instead of
+// relying on that generation. The unity.* properties are written by Unity into the exported
+// project's gradle.properties (checked with 6000.0.85f2).
+apply plugin: 'com.android.library'
+
+android {
+    namespace "io.github.enscrypted.scs.xreal"
+    compileSdk getProperty("unity.compileSdkVersion") as int
+    buildToolsVersion getProperty("unity.buildToolsVersion")
+
+    defaultConfig {
+        minSdk getProperty("unity.minSdkVersion") as int
+        targetSdk getProperty("unity.targetSdkVersion") as int
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'src/main/AndroidManifest.xml'
+            java.srcDirs = ['src/main/java']
+        }
+    }
+
+    lint {
+        abortOnError false
+    }
+}

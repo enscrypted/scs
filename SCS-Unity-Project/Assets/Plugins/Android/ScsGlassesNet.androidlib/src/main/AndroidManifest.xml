@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SCS glasses-network binding (Android library plug-in; Gradle merges this into the app manifest,
+  so Unity's main manifest stays generated). See GlassesNetworkBinder.java for why it exists.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- getAllNetworks / registerNetworkCallback. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 17 local-network permission; present in the configuration verified on the S25
+         (granted at install). Ignored by older platforms. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <application>
+        <!-- initOrder 1000 runs before the XREAL SDK's providers (GlassesInitProvider uses 100),
+             i.e. before Application.onCreate, Unity and the XR loader. -->
+        <provider
+            android:name="io.github.enscrypted.scs.xreal.GlassesNetworkBinder"
+            android:authorities="${applicationId}.scs.netbind"
+            android:exported="false"
+            android:initOrder="1000" />
+    </application>
+</manifest>

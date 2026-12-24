@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEngine;
@@ -18,6 +19,7 @@ namespace SCS.Editor
     public static class ProjectSettingsSetup
     {
         const string ApplicationId = "io.github.enscrypted.scs";
+        const string GradlePropertiesTemplatePath = "Assets/Plugins/Android/gradleTemplate.properties";
 
         static readonly List<Action> s_ExtraSteps = new List<Action>();
 
@@ -45,6 +47,7 @@ namespace SCS.Editor
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel29;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.Android.forceInternetPermission = false;
+            EnableCustomGradlePropertiesTemplate();
 
             if (s_ExtraSteps.Count == 0)
                 Debug.LogWarning("[SCS] No vendor settings steps registered (is the XREAL SDK embedded?).");
@@ -53,6 +56,42 @@ namespace SCS.Editor
 
             AssetDatabase.SaveAssets();
             Debug.Log("[SCS] Project settings applied.");
+        }
+
+        /// <summary>
+        /// Turns on Publishing Settings > Custom Gradle Properties Template so the Android build uses
+        /// <see cref="GradlePropertiesTemplatePath"/> (it adds android.uniquePackageNames=false for the
+        /// XREAL AARs; DEV_SETUP.md). Unity 6000.0 has no public API for this toggle, so the serialized
+        /// PlayerSettings field is set directly.
+        /// </summary>
+        static void EnableCustomGradlePropertiesTemplate()
+        {
+            if (!File.Exists(GradlePropertiesTemplatePath))
+            {
+                Debug.LogError($"[SCS] {GradlePropertiesTemplatePath} is missing; Custom Gradle Properties Template not enabled.");
+                return;
+            }
+
+            var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
+            if (assets.Length == 0)
+            {
+                Debug.LogError("[SCS] Could not load ProjectSettings.asset; Custom Gradle Properties Template not enabled.");
+                return;
+            }
+
+            var playerSettings = new SerializedObject(assets[0]);
+            var toggle = playerSettings.FindProperty("useCustomGradlePropertiesTemplate");
+            if (toggle == null)
+            {
+                Debug.LogError("[SCS] PlayerSettings has no useCustomGradlePropertiesTemplate field; enable the template by hand.");
+                return;
+            }
+
+            if (toggle.propertyType == SerializedPropertyType.Boolean)
+                toggle.boolValue = true;
+            else
+                toggle.intValue = 1;
+            playerSettings.ApplyModifiedPropertiesWithoutUndo();
         }
     }
 }
