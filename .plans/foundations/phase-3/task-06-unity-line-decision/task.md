@@ -128,7 +128,11 @@ Apply the rule. Write the measurement doc, DEV_SETUP section 2, the RESEARCH row
 
 ## Kill Criteria
 
-- Not applicable (decision block). If the candidate cannot be installed or built at all, record that as the evidence and decide "stay".
+This block is a spike (ROADMAP section 3, "Spikes"). Fallback for every tripwire: stay on 6000.0.85f2 and record the evidence.
+
+- The 6000.3 LTS candidate cannot be installed with the Android modules, or the bootstrap does not import and compile cleanly in the throwaway copy after the documented fixes (Gradle properties template, `android.uniquePackageNames=false`, settings scripts re-applied) → stop, stay.
+- The candidate APK builds but, on the device check list from phase-2/task-03-first-device-run, does not start an XREAL session (`SCS.NetBind` before `Loader init success`, no `nr_leopard_mcu_id`/`nr_display_id` failure) or loses 6DoF/rendering that 6000.0.85f2 has → stop, stay.
+- The candidate needs a change the owner has not approved to proceed further (an XREAL SDK change, a package upgrade beyond what the editor bundles, or edits to vendor code) → stop, stay, and list the change as the open question for after the demo.
 
 ## Risks, Open Questions, Decisions Needed
 

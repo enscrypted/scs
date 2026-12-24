@@ -15,9 +15,9 @@
 
 Defines the on-disk layout of a session: one directory per session with a manifest, one file (or file group) per track, the pipeline event log, and optional owner-made labels. It is the boundary between the device (recorder, event log), the Editor replay sources, and the Mac-side tools. Sessions are never committed (AGENTS.md constraints 3 and 11).
 
-**One session directory (ROADMAP convention 2).** `SessionContext` (in `SCS.Core`, created by task-04) gives every app run a `session_id` and a directory `Application.persistentDataPath/scs/{session_id}/`. The pipeline event log always writes into its `events/` subdirectory. Starting a recording begins a **new** session (new id, new directory), so one session directory holds at most one recording plus the events written while it ran; the event log follows the switch. A recorded session therefore already contains its events.
+**One session directory (ROADMAP convention 2).** `SessionContext` (in `SCS.Core`, created by task-04) gives every app run a `session_id` and a directory `Application.persistentDataPath/scs/{session_id}/`. The pipeline event log always writes into its `events/` subdirectory. Starting a recording begins a **new** session (new id, new directory), so one session directory holds at most one recording plus the events written while it ran; the event log follows the switch. A recorded session therefore already contains its events. In M1 the app runs in record mode *or* pipeline mode, never both (ROADMAP convention 13; `sensor-samples` requirement 8), so a recorded session's `events/` holds the `app`, `log` and `perf` events written while recording; pipeline-stage events for a recording are produced later by replaying it.
 
-**Where sessions live.** On the phone: the app-private directory above (no storage permission; removed on uninstall). On the Mac, the canonical location is the dev drive's `recordings/` folder outside the repository (DEV_SETUP section 3). The repo-root `/recordings/` is gitignored only as a safety net, not a target; `tools/sessions/pull-session.sh` refuses destinations inside the repository.
+**Where sessions live.** On the phone: the app-specific directory above. On Android, Unity's `persistentDataPath` is expected to be external app-specific storage (`/storage/emulated/0/Android/data/<package>/files`), not internal private storage: the app needs no storage permission, the files are removed on uninstall, and they can be read with `adb pull` (and by other privileged tools on the phone). The real path is recorded by `timebase-replay` `phase-2/task-03-clock-domain-probe`; docs describe it as "app-specific", never "app-private". On the Mac, the canonical location is the dev drive's `recordings/` folder outside the repository (DEV_SETUP section 3). The repo-root `/recordings/` is gitignored only as a safety net, not a target; `tools/sessions/pull-session.sh` refuses destinations inside the repository.
 
 **JSON conventions (ROADMAP convention 4).** `snake_case` keys; nanosecond times are JSON integers (values stay below 2^53).
 
@@ -54,7 +54,7 @@ interface SessionManifest {
     timebase: "CLOCK_BOOTTIME";
     start_ns: number;              // first sample or event time in the session
     end_ns: number;
-    frame_clock_mapping?: { offset_ns: number; drift_ppm: number; residual_p50_ns: number; residual_p95_ns: number }; // ClockMapper (task-03)
+    frame_clock_mapping?: { offset_ns: number; drift_ppm: number; residual_p50_ns: number; residual_p95_ns: number; offset_uncertainty_ns: number }; // ClockMapper (task-03); the absolute offset is a bound, see offset_uncertainty_ns
   };
   camera?: {
     width: number; height: number;
@@ -121,7 +121,7 @@ speaker,start_ns,end_ns,script_ref,text,speaker_static,notes
 | `speaker_static` | no | `1` if the speaker stayed still during the interval, `0` if not, empty if unknown (used for caption-jitter analysis) |
 | `notes` | no | free text, no personal data |
 
-Rules: intervals of different speakers may overlap (overlapping speech is real); intervals of one speaker do not overlap. Derived views, computed by consumers rather than stored separately: utterance onsets for ASR latency (`start_ns` of each interval), the VAD reference (union of all intervals, optionally excluding `wearer`), per-person speaking/silent windows for visual activity (`pN` rows), and placement scoring (which `pN`, `wearer` or `offscreen` was speaking during a caption segment). Mapping `pN` to a face track in a session is the evaluator's job (documented by `m1-evaluation` `task-01-metrics-scripts` and `captions-anchoring` `task-04-association-v1`).
+Rules: intervals of different speakers may overlap (overlapping speech is real); intervals of one speaker do not overlap. Derived views, computed by consumers rather than stored separately: utterance onsets for ASR latency (`start_ns` of each interval), the VAD reference (union of all intervals, optionally excluding `wearer`), per-person speaking/silent windows for visual activity (`pN` rows), and placement scoring (which `pN`, `wearer` or `offscreen` was speaking during a caption segment). **Mapping `pN` to face tracks (M1 rule).** Labels name people (`p1`), the pipeline names face tracks (`track_id`); the rule that joins them is defined here so every consumer uses the same one. For each labelled interval of `pN`, the matching track is the face track that was in the `confirmed` state for the greatest share of that interval (from the session's `faces` track replayed through the tracker, or from `vision/track` events). If no track was confirmed during the interval, or the two best tracks are within an overlap margin of each other (a named constant, set by the first consumer and recorded in its KB doc), the interval is **unmapped**: it is excluded from placement scoring and counted separately as `unmapped`, never guessed. M1 sessions have one visible speaker, so `p1` normally maps to the single confirmed track; M2 revisits the rule for several people. Consumers: `m1-evaluation` `task-01-metrics-scripts` (Python, in `scs_eval`) and the replay tests of `captions-anchoring` `task-04-association-v1` (C#); both test it on the same synthetic cases (one track; no track; two equally overlapping tracks).
 
 ---
 
@@ -214,6 +214,7 @@ All `Assets/` paths are relative to `SCS-Unity-Project/`.
 |------|--------|--------|--------------------|-------------|
 | 2026-12-24 | Initial draft | -- | -- | -- |
 | 2026-12-24 | Planning review: `snake_case` keys; session directory `scs/{session_id}/` with `events/` (replacing the `events.jsonl` slot); recording begins a new session; audio index `discontinuity` column; track-extension rule; optional tracks `labels`, `faces`, `asr_events` and the `session_tracks.py` helper; canonical `labels.csv` schema; canonical Mac location | ROADMAP section 3 conventions 2–4; review round 1 findings | all consumers | planning review |
+| 2026-12-24 | Planning review round 2: storage described as app-specific (external) storage; M1 `pN`→track mapping rule; record-or-pipeline mode note; `offset_uncertainty_ns` in the clock mapping | Review round 2 findings; ROADMAP convention 13 | m1-evaluation task-01-metrics-scripts, captions-anchoring task-04-association-v1, replay | planning review |
 
 ---
 

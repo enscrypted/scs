@@ -28,11 +28,13 @@ Association v1 (`captions-anchoring` `task-04-association-v1`) anchors a caption
   Links: [Face Landmarker overview (blendshapes)](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker)
 - **Temporal features on irregular samples.** A single frame says little; speech shows up as variation over a window (standard deviation or energy of the aperture's change, counts of open-close cycles). Because results arrive at uneven times, windows are defined in capture time and features weight samples by time, not by count.
 - **ROC curves and operating points.** Sweeping a threshold on the score trades true positives (speaking detected) against false positives (silent marked speaking). The ROC curve shows all trade-offs; the area under it summarises separability. For SCS, false positives cause mis-attribution, so the operating point favours low false positives (abstain is cheaper than a wrong caption).
-  Links: [Receiver operating characteristic](https://en.wikipedia.org/wiki/Receiver_operating_characteristic), [scikit-learn `roc_curve`](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.roc_curve.html)
+  Links: [Receiver operating characteristic](https://en.wikipedia.org/wiki/Receiver_operating_characteristic), [NumPy `cumsum` (the building block of a hand-written ROC)](https://numpy.org/doc/stable/reference/generated/numpy.cumsum.html)
 
 ## Context
 
-- Inputs: `FaceTrack` (task-04) with its latest observations (landmarks/blendshapes per the frozen `face-observations` contract).
+- Inputs: `FaceTrack` (task-04) with its latest observations (landmarks/blendshapes per the frozen `face-observations` contract), fed from an `IFaceResultSource` (live or replay).
+- Dependencies: none new. The ROC is computed with NumPy (already in the shared requirements from `timebase-replay` `phase-2/task-03-clock-domain-probe`), so this task does not touch `tools/eval/requirements.txt` or `RESEARCH.md` (both owned by other tasks of this plan; ROADMAP convention 10).
+- Debug overlay: the activity bar is drawn by a new `ActivityOverlayLayer` registered with task-02's `FaceOverlayLayers` registry from a dev-only `[RuntimeInitializeOnLoadMethod]` driver; `FaceDebugOverlay.cs` is not edited (conventions 7 and 10).
 - Output, consumed by `captions-anchoring` `task-04-association-v1`: per track at a query time t — `activity` 0..1, `confidence` 0..1, `state` (active / inactive / unknown), plus the window it was computed over. Define it in `SCS.Core` and document it in the vision KB doc.
 - Unknown conditions (explicit, testable): face box smaller than a minimum normalised height, head yaw beyond a limit (if `head_yaw_deg` is enabled; else eye-corner asymmetry), track coasting or tentative, too few samples in the window.
 - Ground truth: scripted sessions with consenting speakers (owner decision: scripted speech plus hand-labelled short clips). Labels use the **one canonical speaking-interval schema** (ROADMAP section 3, convention 3), `labels.csv` in the session directory (outside git), defined in `.plans/timebase-replay/contracts/session-format.md` by `timebase-replay` `phase-3/task-04-session-format`: one row per speaking interval with `speaker` (`p1`, `p2`, … for visible people, `wearer`, `offscreen`), `start_ns`, `end_ns` on the capture timebase, plus optional columns. This task defines no label format of its own. Visible-speaker rows (`p1`, …) are the positives for the person they name; `wearer` and `offscreen` rows are speech that the visible face did **not** produce, so they count as silent (negative) time for every visible track — exactly the case association must abstain on. The mapping from a label's `p1`/`p2` to a track is by position (documented in the evaluation script and the KB doc). Agents never view the clips without the owner's per-case permission; the evaluation script reads `labels.csv` and `faces.jsonl` (text). Labels are read only through the shared readers from `timebase-replay` `phase-3/task-04-session-format`: `LabelsFile` (C#, `SCS.Core`) in replay tests and `scs_eval.sessions.labels` in Python.
@@ -50,7 +52,7 @@ Association v1 (`captions-anchoring` `task-04-association-v1`) anchors a caption
 
 ## Scope
 
-**In**: mouth-signal extraction (aperture from landmarks, `jawOpen` and other mouth blendshapes), temporal features over capture-time windows, a simple score (weighted combination or logistic function with hand-set or fitted weights), unknown-state rules, Python evaluation script (ROC, AUC, operating point) against labels, C# tests with synthetic signals, dev HUD bar per track.
+**In**: mouth-signal extraction (aperture from landmarks, `jawOpen` and other mouth blendshapes), temporal features over capture-time windows, a simple score (weighted combination or logistic function with hand-set or fitted weights), unknown-state rules, Python evaluation script (ROC, AUC, operating point) against labels, C# tests with synthetic signals, dev overlay layer with an activity bar per track.
 **Out**: learned active-speaker models (M2 candidates); audio-visual correlation (association, `captions-anchoring` `task-04-association-v1`); lip reading; multi-speaker overlap handling (M2).
 
 ## File Ownership
@@ -63,15 +65,17 @@ Association v1 (`captions-anchoring` `task-04-association-v1`) anchors a caption
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/VisualActivityTests.cs` | create | Synthetic open-close cycles, still mouth, smile step, small face → unknown, uneven sampling; `vision/activity` events via `MemoryEventSink` |
 | `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Vision/VisualActivityReplayTests.cs` | create | Replay of an annotated, labelled session; asserts the operating point behaviour |
 | `tools/vision/eval_activity.py` | create | Reads `faces.jsonl` + the canonical `labels.csv` (+ exported scores), outputs ROC/AUC/operating-point text report; Standalone script that imports `scs_eval` (from `tools/eval/`) for session reading, `labels.csv` (`scs_eval.sessions.labels`) and track registration (`scs_eval.sessions.tracks`); no private copies. |
-| `tools/eval/requirements.txt` | modify | Add `scikit-learn` only if `roc_curve` is used (version and license looked up and recorded in RESEARCH.md first; a plain-numpy ROC is an acceptable alternative that adds nothing) |
 | `tools/vision/export_activity_features.py` | create | Python mirror of the feature computation for evaluation (or an Editor batch export — choose in step 4) |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/FaceDebugOverlay.cs` | modify | Activity bar and state per track (shared along the chain, see Conflict Avoidance Notes) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/ActivityOverlayLayer.cs` | create | `IFaceOverlayLayer` drawing the activity bar and state per track; registers with `FaceOverlayLayers` from a dev-only `[RuntimeInitializeOnLoadMethod]` driver |
+| `docs/ai-knowledge/architecture/visual-speech-activity.md` | create | This task's KB doc: signals, features, unknown rules, output type for association, evaluation procedure, chosen operating point; links to the earlier vision docs |
 | `docs/measurements/visual-activity-{YYYY-MM-DD}.md` | create | Evaluation record |
+| `TECHNICAL_DESIGN.md` | modify (only if behaviour differs) | "Vision and speaker association" section; this plan's only TECHNICAL_DESIGN owner |
 
 ### Do NOT Modify
 
 - `FaceTracker.cs` and its settings (task-04) — read only; a needed tracker change is recorded as an adaptation with the owner's OK
 - Contract types — frozen
+- `FaceDebugOverlay.cs`, `IFaceOverlayLayer.cs` (task-02), `tools/eval/requirements.txt` (task-03), `RESEARCH.md` (task-02) and the KB docs of tasks 01–04 — consume or link only
 
 ## Implementation Steps
 
@@ -85,25 +89,25 @@ Implement `MouthSignal`: inner-lip aperture normalised by inter-ocular distance 
 Implement capture-time windows per track (ring of recent samples, no allocations), `vision/activity` emission through the injected `IEventSink`, features (time-weighted standard deviation of the signal, mean absolute rate of change, open-close cycle count above a hysteresis band), and the unknown rules. Tests: synthetic open-close at speech-like rates scores high; a still mouth scores low; a step change (smile) does not stay high; a small or coasting face is unknown; uneven sample times give the same result as even ones.
 
 ### Step 4: Evaluation pipeline
-Decide how scores reach Python: a Python mirror of the features (`export_activity_features.py`, kept identical by a shared test vector) or an Editor batch method that writes scores per session. Explain the trade-off (duplication vs Unity in the loop). Write `eval_activity.py`: read the canonical `labels.csv`, align scores to its speaking intervals per track (track ↔ `p1`/`p2` mapping by position, documented; `wearer`/`offscreen` intervals count as silent time for visible tracks), compute ROC and AUC per signal (aperture, `jawOpen`, combined), and the operating point meeting the owner's false-positive ceiling.
+Decide how scores reach Python: a Python mirror of the features (`export_activity_features.py`, kept identical by a shared test vector) or an Editor batch method that writes scores per session. Explain the trade-off (duplication vs Unity in the loop). Write `eval_activity.py`: read the canonical `labels.csv`, align scores to its speaking intervals per track (track ↔ `p1`/`p2` mapping by position, documented; `wearer`/`offscreen` intervals count as silent time for visible tracks), compute ROC and AUC per signal (aperture, `jawOpen`, combined) with NumPy (sort scores, cumulative true/false positive counts; no new dependency), and the operating point meeting the owner's false-positive ceiling.
 
 ### Step 5: Evaluate and choose
 Run on the labelled clips (text in, text out; no media opened by the agent without permission). Write `docs/measurements/visual-activity-{date}.md`: sessions, conditions (distance, lighting, head angles), sample counts, per-signal AUC, chosen operating point with its true/false positive rates, unknown fraction, model id, all constraint-2 metadata. Compare with the owner's pre-recorded minimum (kill criterion). Set `VisualActivitySettings` defaults from the chosen point.
 
 ### Step 6: Replay test and HUD
-PlayMode replay test on the labelled session asserting the documented behaviour (e.g. active during most labelled speaking intervals at the chosen point; inactive in labelled silence; unknown when the face is too small). Add the HUD bar; optional rung-4 check where the owner watches a consenting speaker.
+PlayMode replay test on the labelled session asserting the documented behaviour (e.g. active during most labelled speaking intervals at the chosen point; inactive in labelled silence; unknown when the face is too small). Add `ActivityOverlayLayer` (the activity bar); optional rung-4 check where the owner watches a consenting speaker.
 
 ## Testing
 
 - [ ] `VisualActivityTests` (EditMode) and `VisualActivityReplayTests` (PlayMode) pass via `tools/unity/run-tests.sh`, total > 0, failed = 0 (serves "visual activity separation")
-- [ ] `eval_activity.py` report produced; measurement file complete
+- [ ] `eval_activity.py` report produced (`pytest: N passed` for its tests, reported separately from the Unity rungs per ROADMAP convention 15); measurement file complete
 - [ ] Shared test vector proves the Python mirror (if chosen) matches C#
 - [ ] Test data: synthetic signals; scripted consenting sessions with owner-written labels
 - [ ] Existing tests still pass; `pre-commit-check` passes
 
 ## Documentation / KB Updates
 
-- [ ] Extend `docs/ai-knowledge/architecture/vision-pipeline.md`: signals, features, unknown rules, output type for association, evaluation procedure and the chosen operating point
+- [ ] Create `docs/ai-knowledge/architecture/visual-speech-activity.md` (frontmatter `last_updated` from `date`, Context keywords): signals, features, unknown rules, output type for association, evaluation procedure and the chosen operating point; link to the earlier vision docs instead of editing them
 - [ ] Update TECHNICAL_DESIGN.md only if the behaviour differs from its "Vision and speaker association" section (it should not)
 - [ ] Run `check-kb-index`
 
@@ -144,5 +148,5 @@ Questions you should be able to answer:
 
 ## Conflict Avoidance Notes
 
-- Shared along this plan's dependency chain (convention 10): `FaceDebugOverlay.cs` (task-02 → task-04 → here), `docs/ai-knowledge/architecture/vision-pipeline.md`, and `tools/eval/requirements.txt` (task-03 → here, if scikit-learn is added). No parallel execution is possible.
+- Strict ownership within this flat plan (convention 10): no file in this table is modified by another task of the plan. The overlay is extended by adding `ActivityOverlayLayer` through task-02's registry; no shared requirements or RESEARCH.md edit is needed because the ROC uses NumPy.
 - `captions-anchoring` `task-04-association-v1` consumes this task's output type and the same `labels.csv`; it runs after this plan has merged.

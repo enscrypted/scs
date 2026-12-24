@@ -4,7 +4,7 @@
 **Phase**: —
 **Task ID (phase-local)**: task-04
 **Task Path**: task-04-levels-and-vad
-**Depends On**: task-03-resampler
+**Depends On**: task-02-audio-source-bridge (its `AudioTaps`/dev driver feed the live tap), task-03-resampler
 **Issue**: none
 **Milestone**: M1 — one speaker, quiet room ([roadmap section 1](../../ROADMAP.md#1-product-goal-and-milestones))
 **Verification rung required**: 3 (PlayMode replay test), plus a rung-4 live HUD check
@@ -18,7 +18,7 @@ Build the audio analysis stage on the 16 kHz mono stream:
 - a slowly adapting noise-floor tracker;
 - an energy-based voice activity detector with hysteresis and hangover that emits speech segments with capture timestamps.
 
-All in `SCS.Core`, tested on synthetic signals and on labelled replayed sessions, emitted as `audio/vad_start`/`audio/vad_end` pipeline events, and shown live on the debug HUD.
+All in `SCS.Core`, tested on synthetic signals and on labelled replayed sessions, emitted as `audio/vad_start`/`audio/vad_end` pipeline events, and shown live on the debug HUD. It also measures the VAD's **onset bias** against hand labels on recorded sessions in replay, the number every live latency report needs (ROADMAP section 3, convention 14).
 
 ## Why it matters
 
@@ -39,7 +39,10 @@ VAD segments are the first "someone is speaking now" signal on the timebase. Ass
 - Replay: `timebase-replay` provides replay sources and a synthetic session generator. Labelled sessions for this block are (a) synthetic: generated speech-like bursts and silence with exact labels, and (b) up to a few consenting scripted recordings whose speaking intervals the owner hand-labels (roadmap interview: scripted speech plus hand-labelled short clips). Labels use the **canonical `labels.csv`** speaking-interval schema in the session-format contract (`../../timebase-replay/contracts/session-format.md`; ROADMAP section 3, convention 3): one row per interval with `speaker` (`p1`…, `wearer`, `offscreen`), `start_ns`, `end_ns` on the capture timebase. For VAD, *speech* is the union of all intervals regardless of speaker; no VAD-specific label file exists. Recorded sessions and their labels stay outside git.
 - Tunables (frame length, thresholds above floor, hangover, floor time constants) are fields of a settings object, not literals scattered in code (no magic numbers). Their initial values are design choices explained in Step 1, then tuned on labelled data. Record the final values with the data they were tuned on.
 - Silero VAD v6.3 (MIT) exists and comes bundled with sherpa-onnx 2.0.4 (both verified 2026-12-24). This block does **not** add it.
-- HUD lines through the `HudLines` registry in `SCS.Core` (`foundations` `phase-2/task-04-logging-and-session-info`; convention 8).
+- HUD lines through the `HudLines` registry in `SCS.Core` (`foundations` `phase-2/task-04-logging-and-session-info`; convention 8), from an `IHudLineSource` in `SCS.Core`.
+- **Getting onto the device (convention 7).** A dev-only tap owned by this task, `AudioAnalysisDevTap` (`SCS.Runtime`, development builds only, its own static `[RuntimeInitializeOnLoadMethod]` installer), registers an `IAudioChunkConsumer` with task-02's `AudioTaps`. It runs resampler → levels → VAD on the chunks task-02's `AudioDevDriver` forwards, emits events and registers the HUD source. It receives chunks only in pipeline mode (task-02 drains nothing while recording; convention 13), so it never competes with the recorder.
+- **Live-latency reference (convention 14).** Pipeline-mode runs measure speech-onset latency from `audio/vad_start`. That is only honest if the VAD's onset bias (VAD start minus labelled start) is known, so this block measures its distribution on labelled recorded sessions in replay and writes it to `docs/measurements/vad-onset-bias-{date}.md`; `m1-evaluation` reports it with every live latency figure.
+- Assemblies: everything new except the dev tap is in `SCS.Core`; the tap lives in `SCS.Runtime`, which already references `SCS.Core` and `SCS.Android`. If the PlayMode test assembly does not yet reference `SCS.Replay` (added by `timebase-replay` `phase-4/task-06-replay-sources`), this task is the only one in this plan that adds the reference (strict ownership).
 - Pipeline events: `IEventSink` from `timebase-replay` `phase-4/task-08-pipeline-event-log`. This block emits `audio/vad_start` and `audio/vad_end` (`capture_ns` = first/last sample of the speech region, `level_dbfs`) per `../../timebase-replay/contracts/pipeline-events.md`.
 
 ## Before You Start
@@ -57,7 +60,9 @@ VAD segments are the first "someone is speaking now" signal on the timebase. Ass
 ### In
 - `LevelMeter`, `ClipDetector` (may be part of `LevelMeter`), `NoiseFloorTracker`, `EnergyVad`, settings type
 - Labelled-session evaluation helper in tests: frame-level precision/recall of speech, segment onset/offset errors
-- HUD display of level, floor, clipping and VAD state (via a `Runtime` diagnostics component registering `HudLines`)
+- HUD display of level, floor, clipping and VAD state (via a Core `IHudLineSource` registered by the dev tap)
+- `AudioAnalysisDevTap` (dev-only) so the analysis runs live on device
+- VAD onset-bias measurement on labelled recorded sessions (convention 14)
 - `audio/vad_start` / `audio/vad_end` events through `IEventSink`
 
 ### Out
@@ -71,20 +76,24 @@ VAD segments are the first "someone is speaking now" signal on the timebase. Ass
 |------|--------|-------|
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/LevelMeter.cs` | create | RMS/peak/clipping per frame |
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/NoiseFloorTracker.cs` | create | |
-| `SCS-Unity-Project/Assets/SCS/Core/Audio/EnergyVad.cs` | create | Hysteresis + hangover → segments |
+| `SCS-Unity-Project/Assets/SCS/Core/Audio/EnergyVad.cs` | create | Hysteresis + hangover → segments; emits `audio/vad_start`/`audio/vad_end` through `IEventSink` |
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/AudioAnalysisSettings.cs` | create | All tunables, documented defaults |
 | `SCS-Unity-Project/Assets/SCS/Core/Audio/SpeechSegment.cs` | create | Unless the contract already has one |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Diagnostics/AudioLevelDiagnostics.cs` | create | HUD feed via `HudLines`; wires VAD segments to `IEventSink` |
+| `SCS-Unity-Project/Assets/SCS/Core/Audio/AudioAnalysisHudSource.cs` | create | `IHudLineSource`: level, floor, clip count, VAD state |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Audio/AudioAnalysisDevTap.cs` | create | Dev-only tap with its own `[RuntimeInitializeOnLoadMethod]` installer (convention 7); registers with `AudioTaps` and `HudLines` |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/LevelAndVadTests.cs` | create | |
-| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Audio/VadReplayTests.cs` | create | Replays sessions labelled with the canonical `labels.csv` |
-| `docs/ai-knowledge/features/audio-dsp.md` | modify | Levels and VAD section (created by task-03, which this task depends on) |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Audio/VadReplayTests.cs` | create | Replays sessions labelled with the canonical `labels.csv`; computes onset bias |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/SCS.Tests.PlayMode.asmdef` | modify (only if needed) | Add `SCS.Replay` if `timebase-replay` has not; the only task in this plan that edits it |
+| `.meta` files for the above (and any new folder) | created by import | Never hand-written (constraint 6) |
+| `docs/ai-knowledge/features/audio-levels-and-vad.md` | create | KB doc for levels and VAD; links to `audio-dsp.md` (task-03) instead of editing it |
+| `docs/measurements/vad-onset-bias-{YYYY-MM-DD}.md` | create | Date from `date`; onset-bias distribution with constraint-2 metadata and the dataset used |
 
 ### Do NOT Modify
 
-- Resampler files from task-03 (bug found → `add-defect`)
-- `SCS-Unity-Project/Assets/SCS/Android/Audio/AudioDiagnostics.cs` — task-02 (add a separate component)
-- `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/SignalGenerators.cs` — task-03 (read only)
-- `docs/ai-knowledge/features/audio-pipeline.md` — tasks 02 and 05
+- Resampler files and `SignalGenerators.cs` from task-03 (read only; bug found → `add-defect`)
+- `docs/ai-knowledge/features/audio-dsp.md` (task-03), `docs/ai-knowledge/features/audio-pipeline.md` (task-02)
+- `SCS-Unity-Project/Assets/SCS/Runtime/Audio/AudioDevDriver.cs`, `Core/Audio/AudioTaps.cs`, `Core/Audio/AudioSourceRegistry.cs` — task-02 (register through the API only)
+- `RESEARCH.md` (task-01), `TECHNICAL_DESIGN.md` (task-05)
 - The `labels.csv` schema — `timebase-replay` contract; propose changes through `manage-contracts`
 - Replay sources (`timebase-replay`)
 
@@ -113,21 +122,23 @@ Build the state machine (silence → maybe-speech → speech → hangover → si
 - no flicker on a sustained burst;
 - the hangover bridges short gaps.
 
-Write the acceptance tolerances into the test as named constants, with the reasoning. Then wire segments to `IEventSink`: a test with `MemoryEventSink` checks exactly one `audio/vad_start` and one `audio/vad_end` per segment, with `capture_ns` equal to the segment's start/end.
+Write the acceptance tolerances into the test as named constants, with the reasoning. Then wire segments to `IEventSink` (`EventSinks.Current`): a test with `MemoryEventSink` checks exactly one `audio/vad_start` and one `audio/vad_end` per segment, with `capture_ns` equal to the segment's start/end.
 
 ### Step 6: Replay tests and tuning
-PlayMode test: replay a labelled synthetic session through replay source → resampler → analysis and compare the segments with the labels. If consenting hand-labelled recordings exist, run the same evaluation via a local script or a PlayMode test reading from the gitignored location. That test is skipped when data is absent; use `Assert.Ignore` with a clear message, never a silent pass. Record the results in `status.md` as single-dataset evidence, not general accuracy.
+PlayMode test: replay a labelled synthetic session through replay source → resampler → analysis and compare the segments with the labels. If consenting hand-labelled recordings exist, run the same evaluation via a PlayMode test reading from the gitignored location. That test is skipped when data is absent; use `Assert.Ignore` with a clear message, never a silent pass. Record the results in `status.md` as single-dataset evidence, not general accuracy.
+
+**Onset bias (convention 14).** From the same replay, compute VAD start minus labelled interval start for every labelled speech onset: median, tail, count. On recorded consenting sessions write it to `docs/measurements/vad-onset-bias-{date}.md` with constraint-2 metadata, the settings values and the dataset; synthetic-only results are recorded in `status.md` and labelled as such, never as the device figure.
 
 ### Step 7: Live HUD
-`AudioLevelDiagnostics` shows RMS, floor, clip count and a VAD indicator on the HUD. Owner device check (rung 4): speak, stay silent, clap; the indicator behaves. Owner notes the observations, with no recording needed.
+`AudioAnalysisDevTap` (dev builds) feeds `AudioAnalysisHudSource`, which shows RMS, floor, clip count and a VAD indicator on the HUD. Owner device check (rung 4): speak, stay silent, clap; the indicator behaves. Owner notes the observations, with no recording needed.
 
 ### Step 8: D7 note and docs
-Add the levels and VAD section to `audio-dsp.md` and the D7 status line (energy VAD in place; Silero comparison pending, or done if task-06 has run).
+Write `docs/ai-knowledge/features/audio-levels-and-vad.md` (tunables, labels, evaluation, events, onset bias, D7 status line: energy VAD in place; Silero comparison pending, or done if `asr-benchmark` `phase-4/task-06-engine-decision` has run). Run `check-kb-index`.
 
 ## Testing
 
 - [ ] EditMode `LevelAndVadTests` (meter math, clipping, floor tracker behaviour, VAD state machine, synthetic precision/recall/onset-offset tolerances, `vad_start`/`vad_end` events with correct `capture_ns`) — XML parsed, total > 0 (rung 2)
-- [ ] PlayMode `VadReplayTests` on synthetic labelled sessions (rung 3); optional consenting-recording run, explicitly skipped when absent
+- [ ] PlayMode `VadReplayTests` on synthetic labelled sessions (rung 3); optional consenting-recording run, explicitly skipped when absent; onset-bias distribution produced
 - [ ] Live HUD check on device (rung 4, owner observes)
 - [ ] Test data: synthetic; consenting recordings only, outside git
 - [ ] Existing tests still pass
@@ -135,7 +146,8 @@ Add the levels and VAD section to `audio-dsp.md` and the D7 status line (energy 
 
 ## Documentation / KB Updates
 
-- [ ] Levels and VAD section in `docs/ai-knowledge/features/audio-dsp.md`: tunables, how speech labels derive from the canonical `labels.csv`, how to evaluate, events emitted; run `check-kb-index`
+- [ ] Create `docs/ai-knowledge/features/audio-levels-and-vad.md`: tunables, how speech labels derive from the canonical `labels.csv`, how to evaluate, events emitted, onset bias; run `check-kb-index`
+- [ ] `docs/measurements/vad-onset-bias-{date}.md` when consenting labelled recordings exist
 
 ## Owner Review Checklist
 
@@ -148,6 +160,7 @@ Add the levels and VAD section to `audio-dsp.md` and the D7 status line (energy 
   - What do hysteresis and hangover each fix?
   - Where will an energy VAD fail, and what would Silero do differently?
   - What does −3 dBFS RMS for a full-scale sine tell you?
+  - Why does a live latency measured from `audio/vad_start` need the onset bias next to it?
 
 ## Completion Criteria
 
@@ -155,6 +168,7 @@ Add the levels and VAD section to `audio-dsp.md` and the D7 status line (energy 
 - [ ] Replay test passes; results on any consenting labelled data recorded as evidence
 - [ ] HUD shows live levels and VAD on device
 - [ ] D7 first-pass status recorded
+- [ ] VAD onset-bias distribution measured (recorded sessions) or explicitly pending with the reason
 - [ ] Changes committed on `task/audio-capture/task-04-levels-and-vad` with the owner's OK
 - [ ] `status.md` updated
 
@@ -170,4 +184,4 @@ Add the levels and VAD section to `audio-dsp.md` and the D7 status line (energy 
 
 ## Conflict Avoidance Notes
 
-- Flat plan (ROADMAP section 3, convention 10): this task extends `audio-dsp.md` created by task-03, which it depends on. It does not touch `audio-pipeline.md` (tasks 02 and 05) or task-02's diagnostics, so it can run in parallel with tasks 01–02.
+- Flat plan, strict ownership (ROADMAP section 3, convention 10): this task edits no file another task in this plan owns. It reads task-03's `SignalGenerators.cs`, links to `audio-dsp.md`, and plugs into task-02's `AudioTaps` through its own tap file.

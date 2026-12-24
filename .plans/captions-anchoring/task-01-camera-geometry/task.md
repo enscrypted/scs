@@ -59,13 +59,14 @@ Anchoring a caption to a face (task-02) means turning "the face is at pixel (u, 
 | `SCS-Unity-Project/Assets/SCS/Core/Geometry/ICameraGeometryProvider.cs` | create | `TryGetGeometry(out CameraGeometry)`: intrinsics + camera-from-head transform + source label |
 | `SCS-Unity-Project/Assets/SCS/Core/Geometry/FixedCameraGeometryProvider.cs` | create | Values given in code or read from a session manifest (replay, tests) |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Camera/XrealCameraGeometryProvider.cs` | create | Device implementation; logs every value once with prefix `[SCS.Camera]` |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Camera/CameraGeometryProbe.cs` | create | Dev-only driver (ROADMAP convention 7): a `[RuntimeInitializeOnLoadMethod]` installer compiled only into development builds (`#if DEVELOPMENT_BUILD`) that creates the provider once the XREAL session runs, logs the values and registers a `HudLines` source; this is how the step-5/6 device runs get the provider into the app without touching the scene |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify (only if needed) | Add `SCS.Core` reference (no `SCS.Runtime` reference: ROADMAP section 2) |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Geometry/PinholeCameraTests.cs` | create | Round trip, scaling, convention tests |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Geometry/RigidTransformTests.cs` | create | Compose/inverse, column-major import |
 | `docs/measurements/camera-geometry-{YYYY-MM-DD}.md` | create | Device values with constraint-2 metadata (date from `date`) |
-| `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` | create | Conventions, frames, provider; extended later by task-02 (see Conflict Avoidance Notes) |
+| `docs/ai-knowledge/architecture/camera-geometry.md` | create | Conventions, frames, provider, measured-values link. This task is its only writer in this plan; task-02 writes its own doc and links here (ROADMAP convention 10) |
 | `docs/ai-knowledge/README.md` | modify | Index row via `check-kb-index` (mechanical bookkeeping, ROADMAP convention 10) |
-| `RESEARCH.md` | modify | Platform-evidence row: Eye resolution/intrinsics availability (only task in this plan that edits RESEARCH.md) |
+| `RESEARCH.md` | modify | Platform-evidence row: Eye resolution/intrinsics availability. This task is the plan's single `RESEARCH.md` owner (ROADMAP conventions 9, 10); no task in this plan adds a dependency (TMP is reused from `foundations`), so no license rows are expected; if one becomes necessary it is recorded here first |
 
 Folder and asset `.meta` files are created by a Unity import, never by hand (AGENTS.md constraint 6).
 
@@ -74,7 +75,9 @@ Folder and asset `.meta` files are created by a Unity import, never by hand (AGE
 - `SCS-Unity-Project/Assets/SCS/Core/Anchoring/**` — owned by task-02
 - `SCS-Unity-Project/Assets/SCS/Runtime/Captions/**`, `SCS-Unity-Project/Assets/SCS/Core/Captions/**` — owned by task-03
 - `SCS-Unity-Project/Assets/SCS/Core/Association/**` — owned by task-04
-- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/M1PipelineContributor.cs`, `SCS-Unity-Project/Assets/Scenes/**` — owned by task-05 (scene only through the builder)
+- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Core/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/M1PipelineContributor.cs` — owned by task-05
+- `docs/ai-knowledge/architecture/face-anchoring.md` — task-02
+- Generated scenes (`SCS-Unity-Project/Assets/Scenes/Generated/`) — gitignored build artifacts (ROADMAP convention 7)
 - `SCS-Unity-Project/Packages/com.xreal.xr/**` — vendor SDK, never edited or committed
 - Sample types and pose buffer in `SCS-Unity-Project/Assets/SCS/Core/` from `timebase-replay` — read-only here
 - `TECHNICAL_DESIGN.md` — single owner in this plan is task-05
@@ -94,26 +97,27 @@ Implement compose/inverse/apply and a factory from the 16-float column-major arr
 `ICameraGeometryProvider` returns intrinsics scaled to the actual frame resolution plus the camera-from-head transform and a label saying where the values came from (`xreal-sdk`, `session-manifest`, `test`). `XrealCameraGeometryProvider` calls the SDK after the XREAL session is running (retry like `LensDimmingReset` does), logs each raw value once (`[SCS.Camera] intrinsics fx=… fy=… cx=… cy=… res=…`, `headFromCamera pos=… rot=…`, `imuTCamera=[…]`, and which resolution API returned what), and returns `false` until values are valid. Editor: compiled-out paths return `false`; tests use the fixed provider.
 
 ### Step 5: Device run and the physical convention check (rung 4, owner)
-Build and deploy with the foundations scripts (ask before install). With the owner wearing the glasses: hold a bright object (or the phone torch) at the right edge, then the bottom edge, of the Eye's view while the debug HUD (from `foundations` `phase-2/task-04-logging-and-session-info`, fed through the `HudLines` registry) shows the projected pixel of a world point placed at that object, or simply logs the face box from the vision bridge for a face at the left/right/top/bottom. The agent explains what each outcome means (mirrored x → flip missing; inverted y → flip applied twice). No frames are opened by the agent unless the owner grants permission for that case (AGENTS.md constraint 3).
+Build a development build (so `CameraGeometryProbe` installs itself) and deploy with the foundations scripts (ask before install). With the owner wearing the glasses: hold a bright object (or the phone torch) at the right edge, then the bottom edge, of the Eye's view while the debug HUD (from `foundations` `phase-2/task-04-logging-and-session-info`, fed through the `HudLines` registry) shows the projected pixel of a world point placed at that object, or simply logs the face box from the vision bridge for a face at the left/right/top/bottom. The agent explains what each outcome means (mirrored x → flip missing; inverted y → flip applied twice). No frames are opened by the agent unless the owner grants permission for that case (AGENTS.md constraint 3).
 
 ### Step 6: Reprojection sanity check and the measurement record
 Using a face at several positions (centre and near each edge), compare where task-02's ray would point with where the owner sees the person (owner reports "on / off by about a face width"). If edges are clearly worse than the centre, record "distortion matters" and stop for an owner decision (⚠). Write `docs/measurements/camera-geometry-{date}.md`: raw values, the resolution pair, conventions found, the edge observation, and constraint-2 metadata (device model, Android build fingerprint, glasses firmware, SDK and Control Glasses versions, Unity editor version, conditions, sample count).
 
 ### Step 7: KB doc
-Create `camera-geometry-and-anchoring.md` (frames diagram, conventions, provider, measured values link); run `check-kb-index`.
+Create `camera-geometry.md` (frames diagram, conventions, provider, measured values link); run `check-kb-index`.
 
 ## Testing
 
 - [ ] EditMode: `PinholeCameraTests`, `RigidTransformTests` via `tools/unity/run-tests.sh EditMode`; results XML parsed, `total > 0`, `failed = 0` (rung 2) → overview "Pinhole model correctness"
 - [ ] Batchmode compile clean with and without the XREAL package present (the `SCS_XREAL` gate): at least a compile with the package, and a reasoned check that the provider file is inside the gated assembly
-- [ ] Device run: `adb logcat -s Unity | grep SCS.Camera` shows all values once (rung 4) → overview "Camera geometry values on device"
+- [ ] Device run (development build with `CameraGeometryProbe`): `adb logcat -s Unity | grep SCS.Camera` shows all values once (rung 4) → overview "Camera geometry values on device"
+- [ ] Release-config compile: `CameraGeometryProbe` is compiled out
 - [ ] Owner convention check (step 5) and edge check (step 6) recorded
 - [ ] Existing tests still pass; `pre-commit-check` passes
 - Test data: synthetic points only; no recordings needed
 
 ## Documentation / KB Updates
 
-- [ ] `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` created
+- [ ] `docs/ai-knowledge/architecture/camera-geometry.md` created
 - [ ] `docs/measurements/camera-geometry-{date}.md` created
 - [ ] RESEARCH.md platform-evidence row updated with Eye resolution/intrinsics availability (field test, date)
 - [ ] `check-kb-index` run
@@ -153,4 +157,6 @@ Create `camera-geometry-and-anchoring.md` (frames diagram, conventions, provider
 
 ## Conflict Avoidance Notes
 
-- `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` is created here and extended by task-02, which depends on this task, so the two never run in parallel (ROADMAP convention 10). Task-02 adds its own section; this task's sections stay as merged.
+- Every file in the table above is owned only by this task within the plan (ROADMAP convention 10, strict). Task-02 documents anchoring in its own KB doc (`face-anchoring.md`) and links to `camera-geometry.md` instead of editing it.
+- `SCS.XREAL.asmdef` is edited here only if the `SCS.Core` reference is missing; no other task in this plan edits it.
+- KB index rows added by `check-kb-index` are mechanical bookkeeping.

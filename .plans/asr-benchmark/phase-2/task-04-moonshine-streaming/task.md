@@ -7,7 +7,7 @@
 **Depends On**: phase-1/task-01-corpus-and-metrics, phase-1/task-02-bench-app-skeleton
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
-**Verification rung required**: 4 (engine runs the corpus on the S25; results pulled, summarized, recorded per constraint 2)
+**Verification rung required**: rung-4-equivalent evidence for the standalone bench app (ROADMAP convention 15): the engine runs the corpus on the S25; results pulled, summarized and recorded per constraint 2. No Unity rung is claimed
 **Revisit before executing**: ⚠ glasses scripted subset availability (task-01 / `audio-capture` `task-05-audio-recording-and-av-sync`); ⚠ current Moonshine release, Android API and model licenses (0.1.6 as of 2026-12-24)
 
 What may change: as in task-03, the glasses subset may be a follow-up run; the Android API surface may differ from the 0.1.x quickstart.
@@ -84,7 +84,7 @@ One model, a few utterances; list `lib/arm64-v8a/` in the APK (ORT copy, `libc++
 Agree the matrix with the owner; cool-down protocol between runs; real-time and max-speed runs for Tiny/Small/Medium × thread counts over all subsets.
 
 ### Step 5: Summarize and record
-Result file with constraint-2 metadata, per-subset WER and latency distributions, RTF, PSS, APK size, behavior notes (text rewrites, punctuation/casing, hallucination on silence). Leaderboard figures only as labelled context.
+Result file (via `tools/eval/.venv/bin/python -m scs_eval report`) with constraint-2 metadata, per-subset WER and latency distributions (real-time runs, wall time as defined in task-01), RTF, PSS, APK size, behavior notes (text rewrites, punctuation/casing, hallucination on silence). Leaderboard figures only as labelled context.
 
 ### Step 6 (stretch, owner go-ahead): Vosk baseline
 Only if the owner wants a baseline and task-03 has merged: Vosk flavor and adapter, one English model, same runs, separate result file.
@@ -92,7 +92,7 @@ Only if the owner wants a baseline and task-03 has merged: Vosk flavor and adapt
 ## Testing
 
 - [ ] Kotlin unit test for adapter config parsing and event mapping (fake transcript updates → partial/final events)
-- [ ] Device runs (rung 4) for every matrix entry; JSONL parses; report generated
+- [ ] Device runs for every matrix entry (rung-4-equivalent for the bench app); JSONL parses; report generated
 - [ ] `git status` clean of models and raw results; `pre-commit-check` passes
 
 ## Documentation / KB Updates

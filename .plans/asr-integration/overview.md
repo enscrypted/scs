@@ -26,7 +26,7 @@ Integrate the benchmark-selected streaming ASR engine into the SCS app behind `I
 ## Scope
 
 ### In Scope
-- `IStreamingRecognizer`, its result events, `CaptureTimeAnchors` (engine offsets → capture time per chunk), `AudioToRecognizerPump` (16 kHz chunks + VAD → recognizer input, `sequence`, `vad_speech`), `RecognizerRegistry` and a scripted `FakeRecognizer` in `SCS.Core`, plus the cross-plan contract `contracts/recognizer-events.md`
+- `IStreamingRecognizer`, its result events and `RecognizerStats`, `CaptureTimeAnchors` (engine offsets → capture time per chunk), `AudioToRecognizerPump` (16 kHz chunks + VAD → recognizer input, `sequence`, `stream_first_sample`, `vad_speech`), `RecognizerRegistry` and a scripted `FakeRecognizer` in `SCS.Core`, plus the cross-plan contract `contracts/recognizer-events.md`
 - Model and native-artifact provisioning through the shared tool of ROADMAP convention 6 (`tools/models/fetch-models.sh`, `models.manifest.json`, generic `ModelProvisioner`): pinned downloads with SHA-256 checks, license files beside each artifact, licenses recorded in `RESEARCH.md` before anything is added, and a first-run copy from StreamingAssets to `persistentDataPath`
 - The Android wrapper (`ScsAsr.androidlib`, or loose Java beside a local release AAR) running the chosen engine on a worker thread, and its C# bridge with an Editor stub, registered in `RecognizerRegistry`
 - The transcript model: partial → stable prefix → final, word and segment times on capture time (resampler delay corrected once upstream, verified here), and `asr/partial` / `asr/final` pipeline events through `IEventSink`
@@ -52,12 +52,12 @@ Integrate the benchmark-selected streaming ASR engine into the SCS app behind `I
 
 ## Verification Strategy
 
-- Interface, anchors, pump, registry, fake and contract compile and behave as specified → EditMode tests (task-01: contract rules 2–7 and 10, anchors with off-nominal chunk spacing and gaps, pump `sequence`/`vad_speech`, no allocation), results XML parsed with `total > 0`, `failed = 0`
+- Interface, anchors, pump, registry, fake and contract compile and behave as specified → EditMode tests (task-01: contract rules 2–8, 10–11, anchors with off-nominal chunk spacing and gaps, the drop conformance case (a recognizer-dropped chunk must not shift later word times), pump `sequence`/`stream_first_sample`/`vad_speech`, `GetStats`, no allocation), results XML parsed with `total > 0`, `failed = 0`
 - Models and native artifacts are pinned, verified, license-recorded first and provisioned offline → `fetch-models.sh` checksum run and a negative test with a corrupted file; `git check-ignore -v` on binaries and their `.meta`; RESEARCH.md rows present before fetching (task-02); device log showing the copy and the version check on first run and skipped on second run (rung 4)
-- Live recognition works on the device without blocking Unity → device run with live text in the debug HUD via the pump, logcat showing worker-thread decode and a non-growing queue, one `libc++_shared.so` in the APK (`unzip -l`) with the packaging mechanism named (task-03, rung 4); both reviews (native interop and threading are risk areas)
+- Live recognition works on the device without blocking Unity → device run of the `asr-harness` build variant with live text in the debug HUD via the pump, logcat showing worker-thread decode and a non-growing queue, a forced-drop check with unshifted later word times, one `libc++_shared.so` in the APK (`unzip -l`) with the packaging mechanism named; a normal development build contains no harness (task-03, rung 4); both reviews (native interop and threading are risk areas)
 - Partial/final handling never rewrites stable text, times are verified end to end with the group delay applied exactly once, and `asr/*` events match the pipeline-events contract → EditMode tests with scripted `FakeRecognizer` sequences, synthetic delay cases and a fake `IEventSink` (task-04)
 - Replay works in the Editor → PlayMode replay test on a licensed or synthetic session (through the pump and `RecognizerRegistry`) asserting a final segment overlapping a `labels.csv` speaking interval; fallback path round-trips `asr_events.jsonl` (task-05, rung 3)
-- Behaviour under full M1 load is known → `docs/measurements/asr-load-{date}.md` with constraint-2 metadata and distributions; owner confirms the glasses view stayed fluid (task-06, rungs 4–5)
+- Behaviour under full M1 load is known → `asr-load` build variant; `docs/measurements/asr-load-{date}.md` with constraint-2 metadata and distributions, live latency referenced to `audio/vad_start` with the VAD onset bias measured on labelled recorded sessions in replay (ROADMAP conventions 13–14), `asr/queue` events from `GetStats`; owner confirms the glasses view stayed fluid (task-06, rungs 4–5). Python analysis self-tests are reported separately from the Unity ladder (convention 15)
 - Licensing → every D6 artifact's license (model, engine library, desktop library) recorded in `RESEARCH.md` by task-02 before anything is fetched or added (ROADMAP convention 9); tasks 03 and 05 confirm the row matches what they add; reviewed by the cross-agent reviewer
 - Fresh reviewer: pending (planning PR review)
 
@@ -73,10 +73,10 @@ Integrate the benchmark-selected streaming ASR engine into the SCS app behind `I
 
 | Task Path | Title | Phase | Depends On | Blocks |
 |-----------|-------|-------|------------|--------|
-| phase-1/task-01-recognizer-interface | Recognizer interface, capture-time anchors, audio pump and fake | 1 | — (plan deps: `asr-benchmark`, `audio-capture`, `timebase-replay`) | — |
-| phase-1/task-02-model-provisioning | Offline model and native-artifact provisioning | 1 | — (plan dep: `asr-benchmark` `phase-4/task-06-engine-decision`) | — |
-| phase-2/task-03-native-engine-bridge | Native engine bridge on a worker thread | 2 | phase-1/task-01-recognizer-interface, phase-1/task-02-model-provisioning | — |
-| phase-2/task-04-transcript-model | Transcript model on the capture timebase | 2 | phase-1/task-01-recognizer-interface | — |
+| phase-1/task-01-recognizer-interface | Recognizer interface, capture-time anchors, audio pump and fake | 1 | — (plan deps: `asr-benchmark`, `audio-capture`, `timebase-replay`) | phase-2/task-03-native-engine-bridge, phase-2/task-04-transcript-model, phase-2/task-05-editor-asr-backend |
+| phase-1/task-02-model-provisioning | Offline model and native-artifact provisioning | 1 | — (plan dep: `asr-benchmark` `phase-4/task-06-engine-decision`) | phase-2/task-03-native-engine-bridge, phase-2/task-05-editor-asr-backend |
+| phase-2/task-03-native-engine-bridge | Native engine bridge on a worker thread | 2 | phase-1/task-01-recognizer-interface, phase-1/task-02-model-provisioning | phase-3/task-06-device-load-test |
+| phase-2/task-04-transcript-model | Transcript model on the capture timebase | 2 | phase-1/task-01-recognizer-interface | phase-3/task-06-device-load-test |
 | phase-2/task-05-editor-asr-backend | Editor ASR backend for replay tests | 2 | phase-1/task-01-recognizer-interface, phase-1/task-02-model-provisioning | — |
 | phase-3/task-06-device-load-test | Full-load device test | 3 | phase-2/task-03-native-engine-bridge, phase-2/task-04-transcript-model | — |
 
@@ -89,7 +89,7 @@ Plan branch: `plan/asr-integration`, cut from `origin/master` when this plan sta
 | Contract | Purpose | Status | Consumed By |
 |----------|---------|--------|-------------|
 | `contracts/recognizer-events.md` | Shape and behaviour of recognizer input chunks and result events on the capture timebase; per-chunk capture-time anchors; JSON shape of the `asr_events` track | draft | phase-1/task-01 (defines), phase-2/task-03 (produces), phase-2/task-04 (reads), phase-2/task-05 (produces), `captions-anchoring` `task-04-association-v1` (reads via the transcript model) |
-| `timebase-replay/contracts/pipeline-events.md` (external) | `asr/partial`, `asr/final` (and the added `asr/queue`) event records | owned by `timebase-replay` | phase-2/task-04 (emits), phase-3/task-06 (emits `asr/queue`) |
+| `timebase-replay/contracts/pipeline-events.md` (external) | `asr/partial`, `asr/final` (this plan adds the additive `revision` key) and `asr/queue` event records | owned by `timebase-replay` | phase-2/task-04 (emits `asr/partial`, `asr/final`), phase-3/task-06 (emits `asr/queue`; its minimal sampler, if used, emits `perf/frames` and `perf/thermal`) |
 | `timebase-replay/contracts/session-format.md` (external) | Optional `asr_events` track, `labels.csv` | owned by `timebase-replay` | phase-2/task-05 (writes/reads `asr_events`), phase-2/task-05 and phase-3/task-06 (read `labels.csv`) |
 
 ## Key Files
@@ -99,9 +99,10 @@ Plan branch: `plan/asr-integration`, cut from `origin/master` when this plan sta
 | `SCS-Unity-Project/Assets/SCS/Core/Speech/` | Interface, types, anchors, pump, registry, fake (task-01); transcript model and event emitter (task-04) |
 | `SCS-Unity-Project/Assets/Plugins/Android/ScsAsr.androidlib/` (or `Assets/Plugins/Android/ScsAsr/`) | Engine wrapper (task-03; location decided by its packaging spike) |
 | `SCS-Unity-Project/Assets/SCS/Android/Speech/` | C# bridge + Editor stub + registry registration (task-03) |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Speech/` | Dev harness `SpeechHudFeed` (task-03); load-test driver and sampler (task-06) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Speech/` | Dev harness `SpeechHudFeed` (task-03, `asr-harness` variant only); load-test driver and minimal sampler (task-06, `asr-load` variant only) |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/ScsBuild.cs` (from `foundations`) | Build variants `asr-harness` (task-03) and `asr-load` (task-06) that set a define for their dev tool's installer (ROADMAP convention 7) |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Models/ModelProvisioner.cs` | Generic first-run model copy (task-02; shared with vision) |
-| `SCS-Unity-Project/Assets/SCS/Editor/Asr/` | Editor-only native backend and load-test scene builder (tasks 05, 06; binaries gitignored) |
+| `SCS-Unity-Project/Assets/SCS/Editor/Asr/` | Editor-only native backend (task-05; binaries gitignored) and the VAD-bias replay entry point (task-06) |
 | `SCS-Unity-Project/Assets/SCS/Sensors/Replay/PrecomputedRecognizer.cs` | Fallback replay of the `asr_events` track (task-05) |
 | `tools/models/` | Shared fetch tool: `fetch-models.sh`, `models.manifest.json` (models, release AAR, desktop library) |
 | `tools/asr/` | `transcribe_session.py` (task-05), `analyze_load.py` (task-06) |
@@ -123,7 +124,7 @@ Plan branch: `plan/asr-integration`, cut from `origin/master` when this plan sta
 - Does the chosen engine expose per-word timestamps in streaming mode? — provisional: sherpa-onnx streaming transducer results carry token timestamps. Moonshine's streaming API is to be checked at task-01 against its API reference. The interface makes word timings optional and always provides a segment span.
 - Can the engine's native libraries share one `libc++_shared.so` and one ONNX Runtime with XREAL's AARs? — provisional: yes with Gradle `jniLibs` packaging rules; whether rules in a library module apply to the app merge is unverified (ROADMAP convention 11), so task-03 checks the built APK; an app-level custom launcher template is an owner-approved `ProjectSettings` change (kill criterion 3 otherwise).
 - How does a local release AAR (sherpa-onnx is not on a Maven repository) enter the build? — provisional: AAR in a gitignored `Assets/Plugins/Android/ThirdParty/` folder (part of `unityLibrary`) with the wrapper as loose Java beside it; an `.androidlib` depending on a local AAR only if the Unity build accepts it (task-03 spike). Moonshine is a normal Maven dependency.
-- Does a macOS arm64 build of the engine load in the Unity Editor (IL2CPP is not involved in the Editor; Mono P/Invoke)? — provisional: sherpa-onnx publishes an `osx-arm64` NuGet runtime (2.0.4, checked 2026-12-24); Moonshine publishes a macOS library (README, checked 2026-12-24). Fallback: precomputed transcripts (task-05).
+- Does a macOS arm64 build of the engine load in the Unity Editor (IL2CPP is not involved in the Editor; Mono P/Invoke)? — provisional: sherpa-onnx publishes an `osx-arm64` NuGet runtime (2.0.4, checked 2026-12-24), the more plausible source of the C API library; the release asset `sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar` is the Java/JNI natives bundle and whether it exports the C API is unverified (task-02 checks the exported symbols and records which artifact provides it). Moonshine publishes a macOS library (README, checked 2026-12-24). Fallback: precomputed transcripts (task-05).
 - Is the owner-set M1 latency threshold known before task-06? — provisional: the owner sets it at the start of task-06 from observed conversational use (TECHNICAL_DESIGN "Performance and acceptance"). It is recorded in the measurement file before any run.
 
 ## Decisions
@@ -136,6 +137,11 @@ Plan branch: `plan/asr-integration`, cut from `origin/master` when this plan sta
 | 2026-12-24 | Pump, anchors and registry in task-01 (phase 1) | Device bridge, Editor backend and load test all reuse them; keeps phase-2 tasks independent |
 | 2026-12-24 | `asr/*` pipeline events emitted by the transcript model's emitter (task-04), not the bridge | Only the transcript model knows the stable prefix; device and Editor producers then emit identically |
 | 2026-12-24 | All D6 artifact licenses recorded in `RESEARCH.md` by task-02, before any fetch or dependency | ROADMAP convention 9; keeps `RESEARCH.md` single-owner within phases 1–2 |
+| 2026-12-24 | The pump (C#) assigns `stream_first_sample`; every recognizer reports offsets in that input index space, rebasing engine-relative offsets on the segment base; a dropped chunk is handled as a gap | A Java-side sample counter diverges from C#'s anchors after one drop and shifts every later word (planning review round 2) |
+| 2026-12-24 | `RecognizerStats` via `GetStats` instead of a `QueuedChunks` property | `AsrQueueReporter` and the HUD need drops and decode lag, not only queue depth (planning review round 2) |
+| 2026-12-24 | `revision` is the recognizer's per-segment revision, adopted unchanged by the transcript model and carried on `asr/*`, `association/decision` and `caption/shown` | One join key for placement scoring (planning review round 2; recognizer-events contract rule 11) |
+| 2026-12-24 | Dev harness and load test are installed by `[RuntimeInitializeOnLoadMethod]` drivers compiled only in their own build variants (`asr-harness`, `asr-load`); no extra scenes | ROADMAP convention 7 (generated Bootstrap scene, owned installers) and convention 13 (single consumer of the audio source) |
+| 2026-12-24 | Live latency in the load test is referenced to `audio/vad_start`, with the VAD onset bias measured on labelled recorded sessions in replay | Pipeline-mode runs have no recording or labels (ROADMAP conventions 13–14) |
 
 ## Risks
 
@@ -149,7 +155,7 @@ Plan branch: `plan/asr-integration`, cut from `origin/master` when this plan sta
 
 ## Success Criteria
 
-- [ ] `IStreamingRecognizer`, result events, `CaptureTimeAnchors`, `AudioToRecognizerPump`, `RecognizerRegistry` and `FakeRecognizer` exist in `SCS.Core` with passing EditMode tests; contract `recognizer-events` frozen before task-03/04/05 build on it
+- [ ] `IStreamingRecognizer` (with `GetStats`), result events, `CaptureTimeAnchors`, `AudioToRecognizerPump`, `RecognizerRegistry` and `FakeRecognizer` exist in `SCS.Core` with passing EditMode tests, including the drop conformance case; contract `recognizer-events` frozen (no open questions) before task-03/04/05 build on it
 - [ ] Models (and any release AAR / desktop library) download with checksum verification through the shared tool, stay gitignored with their `.meta`, and models are copied to `persistentDataPath` on first run with a version check; licenses recorded in `RESEARCH.md` before fetching
 - [ ] Live text from the chosen engine appears in the glasses debug HUD with decode on a worker thread, a bounded queue and exactly one `libc++_shared.so` in the APK
 - [ ] The transcript model never rewrites stable text, capture times are verified end to end with the resampler group delay applied exactly once (upstream), and `asr/partial` / `asr/final` events are emitted through `IEventSink`, proven by EditMode tests

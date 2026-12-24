@@ -11,7 +11,7 @@
 **Revisit before executing**: ⚠ after `asr-benchmark` `phase-4/task-06-engine-decision` (D6) — which engine, and whether it publishes a macOS arm64 library
 
 What may change after D6:
-- **sherpa-onnx branch**: the C API (`c-api` docs) with prebuilt macOS libraries: the NuGet runtime package `org.k2fsa.sherpa.onnx.runtime.osx-arm64` (2.0.4 listed on nuget.org, checked 2026-12-24) or the release asset `sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar` (per the asr-benchmark plan), whose native library can be loaded from the Editor via P/Invoke. Fallback script uses the `sherpa-onnx` Python package (2.0.4 on PyPI).
+- **sherpa-onnx branch**: the C API (`c-api` docs) with prebuilt macOS libraries. The plausible source is the NuGet runtime package `org.k2fsa.sherpa.onnx.runtime.osx-arm64` (2.0.4 listed on nuget.org, checked 2026-12-24), whose native library can be loaded from the Editor via P/Invoke. The release asset `sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar` is the Java/JNI natives bundle; whether it exports the C API is **unverified**. phase-1/task-02-model-provisioning checks the exported symbols and records which artifact provides the C API (manifest, `RESEARCH.md`, `tools/models/README.md`); use that one. Fallback script uses the `sherpa-onnx` Python package (2.0.4 on PyPI).
 - **Moonshine branch**: its C API library for macOS (the README lists macOS; API reference documents the C API), loaded via P/Invoke. Fallback script uses the `moonshine-voice` Python package (0.1.6 on PyPI, MIT, checked 2026-12-24).
 - Whether the Editor path is viable at all (decision D9).
 
@@ -53,8 +53,8 @@ The Editor has no glasses microphone, and the engine's Android AAR cannot run in
 
 ### In
 - Spike: load the engine's macOS arm64 library in the Editor via P/Invoke and decode a few seconds of 16 kHz audio (time-boxed, with kill criteria below)
-- If viable: `EditorNativeRecognizer : IStreamingRecognizer` in `SCS.Editor` with the same threading, polling and anchor semantics (`CaptureTimeAnchors`) as the device bridge, registered in `RecognizerRegistry`; the library comes from `tools/models/fetch-models.sh --kind editor-native-lib` (task-02)
-- If not viable (fallback): `tools/asr/transcribe_session.py` (venv `tools/eval/.venv`; engine's Python package added to `tools/eval/requirements.txt` with its version looked up at execution) writing `asr_events.jsonl` (format `asr-events-jsonl-v1`) into the session and registering it with `tools/sessions/session_tracks.py`, and `PrecomputedRecognizer : IStreamingRecognizer` that releases those events when the replay clock passes their `emitted_capture_ns`
+- If viable: `EditorNativeRecognizer : IStreamingRecognizer` in `SCS.Editor` with the same threading, polling, input-index-space and anchor semantics (`CaptureTimeAnchors`, segment-base rebasing, drop-as-gap; contract rules 2, 7, 8) and `GetStats` as the device bridge, registered in `RecognizerRegistry`; its queue capacity is documented in `editor-asr-backend.md`; the library comes from `tools/models/fetch-models.sh --kind editor-native-lib` (task-02)
+- If not viable (fallback): `tools/asr/transcribe_session.py` (venv `tools/eval/.venv`; engine's Python package added to `tools/eval/requirements.txt` with its version looked up at execution) writing `asr_events.jsonl` (format `asr-events-jsonl-v1`) into the session and registering it with `tools/sessions/session_tracks.py`, and `PrecomputedRecognizer : IStreamingRecognizer` that releases those events when the replay clock passes their `emitted_capture_ns` (its `GetStats` reports zero queue and drops, since nothing is decoded)
 - A PlayMode replay test asserting text appears with plausible capture times
 - Decision D9 recorded (roadmap decision table row updated in this plan's Decisions; the roadmap itself is edited only by the owner)
 
@@ -72,7 +72,8 @@ The Editor has no glasses microphone, and the engine's Android AAR cannot run in
 | `SCS-Unity-Project/Assets/SCS/Editor/Asr/EditorNativeRecognizer.cs` | create (viable path) | P/Invoke backend, Editor-only |
 | `SCS-Unity-Project/Assets/SCS/Editor/Asr/EditorRecognizerRegistration.cs` | create (viable path) | `[InitializeOnLoad]` registration in `RecognizerRegistry` |
 | `SCS-Unity-Project/Assets/SCS/Sensors/Replay/PrecomputedRecognizer.cs` | create (fallback path) | Reads the `asr_events` track; replays events on the replay clock; registers as `"precomputed"` |
-| `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef` | modify (viable path, if needed) | Reference `SCS.Core` (if not already referenced) |
+| `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef` | modify (viable path, only if `SCS.Core` is not referenced yet) | `EditorNativeRecognizer` implements a `SCS.Core` interface; this task is the only phase-2 owner of this file |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/SCS.Tests.PlayMode.asmdef` | modify (only if `SCS.Replay` is not referenced yet; `timebase-replay` `phase-4/task-06-replay-sources` may have added it) | The replay test uses replay sources; this task is the only phase-2 owner of this file |
 | `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Speech/ReplayAsrTests.cs` | create | PlayMode replay test |
 | `docs/ai-knowledge/development/editor-asr-backend.md` | create | KB doc incl. D9 and the desktop library license |
 
@@ -93,10 +94,10 @@ Explain the platform split (AAR is Android-only) and the two options. Alternativ
 Fetch the macOS arm64 library for the pinned engine version, import it as an Editor-only plug-in (Plugin Inspector: Editor checked, all players unchecked; explain the settings), declare the handful of C functions needed with `[DllImport]`, and decode a short licensed clip in an Editor test. Show the binding code and explain marshalling of float arrays and strings. Time-box: if it does not load or decode after the kill-criteria checks below, switch to Step 4.
 
 ### Step 3 (viable path): EditorNativeRecognizer
-Implement it with a worker thread, polling queue and `CaptureTimeAnchors` matching the device bridge's semantics (contract rules 1–2). Register it from `EditorRecognizerRegistration` (`[InitializeOnLoad]`) in `RecognizerRegistry`. Show how the Editor picks this implementation: the composition asks the registry by name, so no player assembly references `SCS.Editor`, and Editor assemblies never ship in a player build.
+Implement it with a worker thread, polling queue and `CaptureTimeAnchors` matching the device bridge's semantics (contract rules 1–2, 7–8): offsets reported in the pump-assigned input index space with the engine's segment-relative offsets rebased on the segment base, a dropped chunk handled as a gap, and `GetStats` filled. Register it from `EditorRecognizerRegistration` (`[InitializeOnLoad]`) in `RecognizerRegistry`. Show how the Editor picks this implementation: the composition asks the registry by name, so no player assembly references `SCS.Editor`, and Editor assemblies never ship in a player build.
 
 ### Step 4 (fallback or complementary): transcribe_session.py + PrecomputedRecognizer
-Write the script: read the session's audio track (via the session reader conventions and `tools/sessions/` helpers), resample consistently with the app's resampler settings (document any difference), run the engine's Python streaming API chunk by chunk, emit contract-shaped events (`snake_case`, integer ns) with capture times derived per chunk from the session's audio index timestamps (the same anchor rule as `CaptureTimeAnchors`, finalizing at every `discontinuity`), write `asr_events.jsonl`, and register it with `tools/sessions/session_tracks.py add <session> asr_events asr_events.jsonl asr-events-jsonl-v1`. Implement `PrecomputedRecognizer` to release events when the replay clock reaches their `emitted_capture_ns`, and register it as `"precomputed"`. Explain why emit times must also be replayed (latency behaviour in tests).
+Write the script: read the session's audio track (via `scs_eval.sessions.reader`, run with `tools/eval/.venv/bin/python`), resample consistently with the app's resampler settings (document any difference), run the engine's Python streaming API chunk by chunk, emit contract-shaped events (`snake_case`, integer ns) with capture times derived per chunk from the session's audio index timestamps (the same anchor rule as `CaptureTimeAnchors`, finalizing at every `discontinuity`), write `asr_events.jsonl`, and register it with `tools/sessions/session_tracks.py add <session> asr_events asr_events.jsonl asr-events-jsonl-v1`. Implement `PrecomputedRecognizer` to release events when the replay clock reaches their `emitted_capture_ns`, and register it as `"precomputed"`. Explain why emit times must also be replayed (latency behaviour in tests).
 
 ### Step 5: PlayMode replay test
 Replay a licensed or synthetic session through replay audio source → resampler → VAD → `AudioToRecognizerPump` → recognizer (D9 path, obtained from `RecognizerRegistry`) → transcript model; assert that at least one final segment appears, that its capture span overlaps a speaking interval in the session's `labels.csv` (canonical label format, ROADMAP convention 3), and that emit time ≥ segment end. Run `tools/unity/run-tests.sh PlayMode`, report counts.
@@ -107,8 +108,9 @@ Write `editor-asr-backend.md` (paths, licenses, how to refresh, limits: Editor t
 ## Testing
 
 - [ ] PlayMode `ReplayAsrTests` pass; XML parsed (`total > 0`) → overview Verification Strategy line 5
-- [ ] Conformance check of the Editor producer against the contract (rules 1–3, 6)
-- [ ] Fallback path: `asr_events.jsonl` written by the Python script is read back by `PrecomputedRecognizer` with identical values (round-trip test), and `inspect_session.py` accepts the session
+- [ ] Conformance check of the Editor producer against the contract (rules 1–3, 6–8, including a forced drop followed by a word whose capture time must not shift), as an EditMode or PlayMode test in the Editor
+- [ ] Python side (fallback path): `transcribe_session.py --selftest` on a synthetic session; reported as its own result (`selftest: N passed`), not as a Unity rung (ROADMAP convention 15)
+- [ ] Fallback path: `asr_events.jsonl` written by the Python script is read back by `PrecomputedRecognizer` with identical values (round-trip test; the C# half counts toward rung 3, the Python half is reported separately), and the session inspector accepts the session
 - [ ] `git status` shows no desktop binaries or their `.meta` staged
 - [ ] Existing EditMode/PlayMode tests still pass
 - [ ] `pre-commit-check` passes

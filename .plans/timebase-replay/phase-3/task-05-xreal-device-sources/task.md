@@ -33,10 +33,16 @@ This is where real glasses data enters SCS through the interfaces that replay al
 ## Context
 
 - Contract `sensor-samples` (frozen in task-02): ownership, quality fields, drain/release rules. `ClockMapper` and the measured domain from task-03 (`docs/measurements/clock-domains-*.md`, KB timebase doc).
-- XREAL facts (local 3.1.9 Preview package): `XREALRGBCameraTexture` (`StartCapture`, `StopCapture`, `OnRGBCameraUpdate`, `GetResolution`, `GetTimeStamp`); internally it reads plane pointers with `XREALPlugin.TryGetRGBCameraDataPlane(frameHandle, plane, out IntPtr, out Vector2Int)` and uploads them to textures. Preferred route for SCS: read the planes on the CPU without paying for texture uploads we do not use. Investigate (read-only) whether the public API gives SCS the frame handle or whether the copy must happen from the texture component's event; choose the least invasive public path and never modify the vendor package. `GetHeadPoseAtTime(ulong, float[])` for poses at frame time if task-03 validated it.
+- XREAL facts (local 3.1.9 Preview package, read during planning; never copied here):
+  - `XREALRGBCameraTexture` polls a frame in its own `Update`, uploads the planes to textures, **disposes the frame handle, and only then fires `OnRGBCameraUpdate`**. Copying planes from that event is therefore impossible: the handle is already gone.
+  - The same polling is public on `XREALPlugin`: `StartRGBCameraDataCapture()`, `TryGetRGBCameraFrame(ref ulong timeStamp)`, `TryAcquireLatestImage(ref int frameHandle, ref Vector2Int resolution, ref ulong timeStamp)`, `TryGetRGBCameraDataPlane(int frameHandle, int planeIndex, out IntPtr dataPtr, out Vector2Int size)`, `IsRGBCameraDataHandleValid(int)`, `DisposeRGBCameraDataHandle(int)`, `StopRGBCameraDataCapture()`. So CPU access to the planes exists; SCS polls these itself and never adds `XREALRGBCameraTexture` to the scene. Re-confirm the names against the pinned package at execution time (read-only).
+  - "Latest image" semantics: one consumer acquiring the latest frame can starve another. The plan therefore keeps exactly one poller (this source); if any other component that polls the camera (for example an SDK sample prefab) is present, that is a defect to fix, and Step 3 checks for it.
+  - Polling in `Update` cannot see frames that arrived and were replaced between two polls. Dropped frames are derived from gaps in the **source timestamps** (an interval beyond a stated multiple of the measured median frame interval from task-03), not from the SCS sequence counter, which only counts what SCS saw.
+  - `GetHeadPoseAtTime(ulong, float[])` for poses at frame time if task-03 validated it.
 - CAMERA permission must be granted before the USB permission; `foundations` `phase-3/task-05-permissions-and-lifecycle` owns the permission flow — this block assumes it.
 - Debug HUD and `ScsLog` from `foundations` `phase-2/task-04-logging-and-session-info`: `ScsLog` is the logging facade in `SCS.Core`; HUD lines are registered through the `HudLines` registry in `SCS.Core` (ROADMAP convention 8), so this assembly never references `SCS.Runtime`.
-- Assembly direction (ROADMAP section 2): `SCS.XREAL` references `SCS.Core` only (plus the XREAL and Unity XR packages). Both sources take an `ITimeSource` in their constructor (default `ScsTime.Source`, task-01). They are created and owned by the composition root in `SCS.Runtime` (the recorder in task-07 now; the pipeline wiring in `captions-anchoring` `task-05-m1-pipeline-wiring` later), never by code in `SCS.Core`.
+- Assembly direction (ROADMAP section 2): `SCS.XREAL` references `SCS.Core` only (plus the XREAL and Unity XR packages). That reference is added by `foundations` `phase-3/task-05-permissions-and-lifecycle`; this block only confirms it.
+- Installation for the device run (ROADMAP convention 7): a dev-only `[RuntimeInitializeOnLoadMethod]` driver in `SCS.XREAL` (`XrealSensorsDevDriver`, compiled only with `DEVELOPMENT_BUILD`) creates both sources and the diagnostics once the app state is `Running`, so this block never edits the Bootstrap scene and does not need `SCS.Runtime`. The permanent owner of the sources is the composition root added later. Both sources take an `ITimeSource` in their constructor (default `ScsTime.Source`, task-01). They are created and owned by the composition root in `SCS.Runtime` (the recorder in task-07 now; the pipeline wiring in `captions-anchoring` `task-05-m1-pipeline-wiring` later), never by code in `SCS.Core`.
 
 ## Before You Start
 
@@ -49,7 +55,8 @@ This is where real glasses data enters SCS through the interfaces that replay al
 
 ### In
 - `XrealPoseSource` (per-`Update` head pose as `predicted`, optionally pose-at-frame-time samples as `sensor` if validated)
-- `XrealFrameSource` (start/stop capture, copy planes into pooled buffers, map the native timestamp with `ClockMapper`, sequence and drop accounting, `timestampQuality`)
+- `XrealFrameSource` (start/stop capture with `StartRGBCameraDataCapture`/`StopRGBCameraDataCapture`, poll with `TryGetRGBCameraFrame`/`TryAcquireLatestImage`, copy planes into pooled buffers, dispose the handle, map the native timestamp with `ClockMapper`, sequence and drop accounting from source-timestamp gaps, `TimeQuality`)
+- `XrealSensorsDevDriver` (dev builds only) that installs the sources and diagnostics for the device run
 - Conversions Unity ↔ `System.Numerics` in one helper
 - HUD lines (via `HudLines`): frame rate, pose rate, drops, mapping residual summary; periodic `ScsLog` stats line
 
@@ -64,8 +71,11 @@ This is where real glasses data enters SCS through the interfaces that replay al
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/XrealFrameSource.cs` | create | |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/NumericsConversions.cs` | create | Unity ↔ System.Numerics |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/XrealSensorDiagnostics.cs` | create | HUD/log stats |
-| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify | references `SCS.Core` only (already added by task-03; confirm) — never `SCS.Runtime` or `SCS.Android` |
-| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Sensors/NumericsConversionsTests.cs` | create | only if conversions are testable without the SDK (move them to a non-gated assembly if needed) |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/XrealSensorsDevDriver.cs` | create | `[RuntimeInitializeOnLoadMethod]` driver, `#if DEVELOPMENT_BUILD`; installs sources and diagnostics for device runs (ROADMAP convention 7) |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/XREAL/SCS.Tests.EditMode.XREAL.asmdef` | create | test assembly gated like `SCS.XREAL` (`versionDefines` on `com.xreal.xr` → `SCS_XREAL`, `defineConstraints` `SCS_XREAL` + `UNITY_INCLUDE_TESTS`); references `SCS.XREAL`, `SCS.Core` |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/XREAL/NumericsConversionsTests.cs` | create | conversion tests (need `UnityEngine` and `SCS.XREAL`, so they cannot live in an ungated test assembly) |
+
+`SCS.XREAL.asmdef` is not modified here: its `SCS.Core` reference comes from `foundations` `phase-3/task-05-permissions-and-lifecycle` (confirm; if missing, record an Adaptation and add it in this block, which is the only phase-3 task touching it).
 
 ### Do NOT Modify
 
@@ -76,23 +86,23 @@ This is where real glasses data enters SCS through the interfaces that replay al
 ## Implementation Steps
 
 ### Step 1: Explain the data path and ownership
-Draw the path from the SDK's frame to a `FrameSample` in SCS: who owns which memory when, where the timestamp comes from, where mapping happens. Show the read-only investigation of the public XREAL API for CPU plane access and the chosen route. Alternatives rejected: using the YUV textures and reading them back from the GPU (`AsyncGPUReadback`: adds latency and GPU work for data that started on the CPU); editing the vendor package (forbidden).
+Draw the path from the SDK's frame to a `FrameSample` in SCS: who owns which memory when, where the timestamp comes from, where mapping happens. Show (read-only) why the texture component's event cannot be used (handle disposed before the event) and the public polling route SCS uses instead. Alternatives rejected: copying from `OnRGBCameraUpdate` (handle already disposed); reading the YUV textures back from the GPU (`AsyncGPUReadback`: adds latency and GPU work for data that started on the CPU); editing the vendor package (forbidden).
 
 ### Step 2: `NumericsConversions` and `XrealPoseSource`
 Implement Unity `Vector3`/`Quaternion` ↔ `System.Numerics` conversion (same axes, no handedness change) with tests. Implement the pose source: each `Update` reads the head pose (tracked camera or XR input centre-eye), stamps the injected `ITimeSource` (normally `ScsTime.Source`) with quality `predicted`, pushes into its queue. If task-03 validated `GetHeadPoseAtTime`, add a method to query the pose at a given capture time (quality `sensor`) for frame consumers. Explain the predicted-vs-sensor distinction with the probe's numbers.
 
 ### Step 3: `XrealFrameSource`
-Start capture, copy each new frame's planes into pooled buffers (strides preserved), set `sourceTimestamp`, map to `captureTimeNs` via `ClockMapper` (or arrival with quality `arrival` if the kill-criterion fallback applies), count drops when the consumer queue is full. No allocation per frame; no closures in `Update`. Show the pool sizing rationale (frames in flight).
+Start capture with `StartRGBCameraDataCapture()`. Each `Update`: if `TryGetRGBCameraFrame` reports a new frame, `TryAcquireLatestImage`, copy each plane via `TryGetRGBCameraDataPlane` into pooled buffers (strides preserved), and `DisposeRGBCameraDataHandle` in a `finally`. Set `sourceTimestamp`, map to `captureTimeNs` via `ClockMapper` (or arrival with `TimeQuality.Arrival` if the kill-criterion fallback applies). Count two kinds of loss separately: frames missed by polling (source-timestamp gaps) and frames dropped because the consumer queue was full. On start, log a warning if any other camera consumer is active (for example an `XREALRGBCameraTexture` instance exists). No allocation per frame; no closures in `Update`. Show the pool sizing rationale (frames in flight).
 
 ### Step 4: Diagnostics
-Add HUD lines and a periodic stats log (rates, drops, mapping residual p50/p95 over a window). No image content in logs.
+Add HUD lines and a periodic stats log (rates, missed frames from source-timestamp gaps, queue drops, mapping residual p50/p95 over a window). No image content in logs. Add `XrealSensorsDevDriver` (dev builds only) that creates the sources and diagnostics once the app is `Running`.
 
 ### Step 5: Device run
 Dev build, deploy (owner OK), run with head movement for an owner-set duration. Logcat must show: sources started, frame rate and pose rate, monotonic sequences, drop count, mapping residual summary consistent with task-03. Record what was observed in `status.md` (this is a functional check, not a measurement for the docs; if numbers are worth keeping, add them to the clock-domains measurement doc with metadata).
 
 ## Testing
 
-- [ ] EditMode: conversion tests — `tools/unity/run-tests.sh EditMode`, XML parsed
+- [ ] EditMode: conversion tests in the new gated test assembly `SCS.Tests.EditMode.XREAL` (they run only when the XREAL package is present) — `tools/unity/run-tests.sh EditMode`, XML parsed, and the run's total includes them
 - [ ] Rung 1: Editor and Android builds compile with and without the XREAL package present (the `SCS_XREAL` gate) — compile without the package by checking the gated assembly is skipped cleanly (document how this was checked)
 - [ ] Rung 4: device logcat lines listed in step 5
 - [ ] Existing tests still pass; `pre-commit-check` passes
@@ -112,7 +122,8 @@ Dev build, deploy (owner OK), run with head movement for an owner-set duration. 
 - Questions you should be able to answer:
   - Why is the pose read in `Update` labelled `predicted`?
   - What would happen if we kept the SDK's plane pointer instead of copying?
-  - How do you know from the logs that frames are being dropped, and by whom?
+  - How do you know from the logs that frames are being dropped, and by whom (missed between polls vs dropped by a full queue)?
+  - Why can't SCS copy the planes from `OnRGBCameraUpdate`?
   - Why does `SCS.XREAL` compile away in a clone without the SDK?
   - Why may `SCS.XREAL` reference `SCS.Core` but not `SCS.Runtime`?
 
@@ -124,11 +135,13 @@ Dev build, deploy (owner OK), run with head movement for an owner-set duration. 
 - [ ] `status.md` updated
 
 ## Kill Criteria
-- If the public XREAL API offers no CPU access to frame planes and texture readback is the only path, stop and bring the options (readback cost measurement, or Y-plane-only via a different public API) to the owner before continuing — it changes `vision-face-tracking` `task-01-frame-preprocessing`.
+- CPU plane access exists in the public API (`TryAcquireLatestImage` / `TryGetRGBCameraDataPlane`), so the earlier "no CPU access" premise does not apply. The kill criterion is: if polling these from SCS fails on device (no frames while capture is started by `StartRGBCameraDataCapture`, invalid handles, or plane data invalid) after checking that no other component consumes the camera, stop and bring the options (start capture through the texture component and accept its upload cost; texture readback with a cost measurement) to the owner before continuing — it changes `vision-face-tracking` `task-01-frame-preprocessing`.
+- If missed frames (source-timestamp gaps) exceed what the owner accepts for M1, set as a threshold before the device run, because `Update` polling is too slow, stop and decide with the owner (poll from a dedicated thread if the SDK allows, or accept a lower effective frame rate).
 
 ## Risks, Open Questions, Decisions Needed
 
-- `OnRGBCameraUpdate` timing relative to frame arrival — covered by task-03's arrival analysis.
+- Poll timing relative to frame arrival — covered by task-03's arrival analysis.
+- Capture started without `XREALRGBCameraTexture` behaves differently from the sample (for example needs a texture-format call first) — Step 3 compares against task-03's probe, which used the same direct calls.
 - Pose world origin vs Unity rig origin — log both; `captions-anchoring` `task-01-camera-geometry` settles conventions.
 - Copy cost per frame at full resolution — logged; if high, revisit D5 and the vision downscale path.
 - No owner decision needed beyond the revisit step.

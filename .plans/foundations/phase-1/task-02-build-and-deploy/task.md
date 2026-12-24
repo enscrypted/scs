@@ -54,7 +54,7 @@ Every device rung (4) from now on starts with "build it, put it on the phone". S
 
 **In**:
 - Build entry points (dev: Development Build + script debugging; release: neither).
-- Bootstrap scene builder with its contributor extension point, and the generated scene; added to build settings.
+- Bootstrap scene builder with its contributor extension point; the generated scene is a gitignored build artifact passed to the build explicitly (no `EditorBuildSettings` change).
 - The "compiles without the XREAL SDK" check (`tools/unity/check-no-sdk-compile.sh`).
 - `RESEARCH.md` license rows for `com.unity.xr.legacyinputhelpers` and the TMP Essential Resources font, recorded before either is added.
 - `tools/unity/build.sh`, `tools/device/deploy.sh`, `tools/device/device-info.sh` and `tools/device/logcat.sh`.
@@ -80,8 +80,8 @@ Paths in this table are repo-relative. Short paths starting with `Assets/`, `Pac
 | `SCS-Unity-Project/Assets/SCS/Editor/Build/BootstrapSceneContext.cs` | create | Handles passed to contributors |
 | `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef` | modify | Reference `Unity.XR.CoreUtils`, `UnityEngine.SpatialTracking` (assembly names confirmed from the package asmdefs) |
 | `SCS-Unity-Project/Assets/SCS/Editor/ProjectSettingsSetup.cs` | modify (only if needed) | Run In Background, if the XR validator requires it; called out in the report |
-| `SCS-Unity-Project/Assets/Scenes/Bootstrap.unity` (+ folder) | create (generated) | Never hand-edited |
-| `SCS-Unity-Project/ProjectSettings/EditorBuildSettings.asset` | modify (generated) | Bootstrap as scene 0; called out |
+| `SCS-Unity-Project/Assets/Scenes/Generated/Bootstrap.unity` (+ `.meta`, folder) | generated, gitignored | Build artifact (ROADMAP convention 7): written by the builder, never committed, edited or merged |
+| `.gitignore` | modify | `/SCS-Unity-Project/Assets/Scenes/` and `/SCS-Unity-Project/Assets/Scenes.meta` (the whole folder holds only generated scenes; ignoring just `Generated/` would leave `Scenes/` as an empty committed folder, which constraint 6 forbids). Sole `.gitignore` owner in phase 1 |
 | `SCS-Unity-Project/Packages/manifest.json` (+ `packages-lock.json` if it changes) | modify | Declare `com.unity.xr.legacyinputhelpers` at 2.1.12 |
 | `tools/unity/build.sh` | create | `build.sh dev|release`; lock-file check; parses the log for `error CS` and the build result |
 | `tools/device/deploy.sh` | create | Picks the single connected device (or `-s`), shows APK + device, asks `y/N` before `adb install -r`; never `tcpip`/`usb` |
@@ -105,7 +105,7 @@ Paths in this table are repo-relative. Short paths starting with `Assets/`, `Pac
 Walk through C# → IL2CPP → NDK → Gradle/AGP → merged manifest → APK. Show where SCS's `.androidlib` and the Gradle properties template enter, and why `-executeMethod` builds beat GUI clicks (reproducibility, review). No code yet.
 
 ### Step 2: Bootstrap scene builder
-Write `IBootstrapSceneContributor`, `BootstrapSceneContext` and `BootstrapSceneBuilder`: a new empty scene containing `XROrigin` (tracking origin mode as the XREAL loader expects; read XREAL's Getting Started and the SDK's own rig prefab for settings — read, never copy), `Camera Offset`, and `Main Camera` (MainCamera tag, near clip suitable for close text, `TrackedPoseDriver` Center Eye, solid black clear for passthrough optics), plus a small world-locked reference cube about 1 m ahead for the 6DoF check in task-03. After the rig and an empty `SCS` root exist, the builder runs every contributor (none yet; phase-2/task-04 adds the first) sorted by `Order`. Save to `Assets/Scenes/Bootstrap.unity` and set it as build scene 0. Explain each object and why later blocks add contributors instead of editing this file (one builder, no patched scenes, fewer same-file edits across plans). Show the code; run it once in batchmode, then let the import create the `.meta` files. Rejected: XREAL's `XR Interaction Setup` prefab (pulls XRI and samples); hand-editing YAML (constraint 7); a scene-patching script per feature (drifts from the builder and is lost on regeneration).
+Write `IBootstrapSceneContributor`, `BootstrapSceneContext` and `BootstrapSceneBuilder`: a new empty scene containing `XROrigin` (tracking origin mode as the XREAL loader expects; read XREAL's Getting Started and the SDK's own rig prefab for settings — read, never copy), `Camera Offset`, and `Main Camera` (MainCamera tag, near clip suitable for close text, `TrackedPoseDriver` Center Eye, solid black clear for passthrough optics), plus a small world-locked reference cube about 1 m ahead for the 6DoF check in task-03. After the rig and an empty `SCS` root exist, the builder runs every contributor (none yet; phase-2/task-04 adds the first) sorted by `Order`. Save to the gitignored `Assets/Scenes/Generated/Bootstrap.unity` (ROADMAP convention 7: the scene is a build artifact; the build script regenerates it and passes it to the build explicitly, so `EditorBuildSettings.asset` is not touched and plan branches never merge scene YAML). Add the `.gitignore` rows for `Assets/Scenes/` and `Assets/Scenes.meta` (only generated scenes live there; a committed `Scenes/` folder holding only an ignored subfolder would be an empty folder in git, constraint 6). PlayMode tests that need the scene call the builder first. Explain each object and why later blocks add contributors instead of editing this file (one builder, no patched scenes, no scene merges). Show the code; run it once in batchmode and confirm `git status` shows nothing under `Assets/Scenes/`. Rejected: XREAL's `XR Interaction Setup` prefab (pulls XRI and samples); hand-editing YAML (constraint 7); a scene-patching script per feature (drifts from the builder and is lost on regeneration).
 
 ### Step 3: Record licenses, then declare the legacy input helpers package
 First, re-check the current facts and add the `RESEARCH.md` stack-table rows (mandatory, AGENTS.md constraint 4): `com.unity.xr.legacyinputhelpers` 2.1.12 (license from the package's `LICENSE.md`; Unity Companion License expected) and the TMP Essential Resources font (font name and license from the license file shipped with the TMP essentials in `com.unity.ugui` 2.0.0; SIL OFL 1.1 expected for LiberationSans), each with source, check date and a GPL-3.0 note (proprietary Unity components fall under the linking-exception decision D13). Then add `com.unity.xr.legacyinputhelpers` at the locked 2.1.12 to `manifest.json`. Explain transitive vs direct dependencies, and why pinning the already-locked version is not an upgrade.
@@ -113,7 +113,7 @@ First, re-check the current facts and add the `RESEARCH.md` stack-table rows (ma
 ### Step 4: Build entry points
 Write `ScsBuild`, a shared `Build(profile)`:
 1. `ProjectSettingsSetup.Apply()`.
-2. Scene list from build settings (fail if Bootstrap is missing).
+2. Regenerate the scene with `BootstrapSceneBuilder` and pass it explicitly as `BuildPlayerOptions.scenes` (fail if generation fails); the build never reads `EditorBuildSettings`.
 3. Android target and output path.
 4. `BuildOptions.Development | AllowDebugging` for dev only.
 5. Log `BuildReport` summary fields (result, total size, duration, error count). Exit non-zero on failure (`EditorApplication.Exit(1)` in batchmode).
@@ -144,7 +144,7 @@ Record the outputs (text) in the KB doc and in `status.md` Artifacts. Install on
 ## Testing
 
 - [ ] `build.sh dev` and `build.sh release` exit 0; logs have no `error CS` → "Build is scripted and reproducible"
-- [ ] Re-running the scene builder produces no diff in `Bootstrap.unity` (idempotent); a throwaway test contributor (not committed) shows up in the regenerated scene, proving the extension point
+- [ ] Re-running the scene builder produces an equivalent scene (same objects and components; compare a dumped object list, since the file is gitignored); a throwaway test contributor (not committed) shows up in the regenerated scene, proving the extension point; `git status` stays clean under `Assets/Scenes/`
 - [ ] `check-no-sdk-compile.sh` passes (no `error CS` in the SDK-less copy) → "Clone without the XREAL SDK compiles"
 - [ ] `RESEARCH.md` rows for `legacyinputhelpers` and the TMP font exist in the same commit as (or before) the manifest change
 - [ ] `aapt2` dumps recorded: permissions, provider order, debuggable flag
@@ -161,7 +161,7 @@ Record the outputs (text) in the KB doc and in `status.md` Artifacts. Install on
 
 ## Owner Review Checklist
 
-- [ ] The scene is produced only by `BootstrapSceneBuilder`, re-running it is idempotent, and later blocks extend it through `IBootstrapSceneContributor`
+- [ ] The scene is produced only by `BootstrapSceneBuilder` into a gitignored folder, regenerated by every build, and later blocks extend it through `IBootstrapSceneContributor`
 - [ ] The SDK-less compile check passed, and the license rows were recorded before the package was declared
 - [ ] The dev and release profiles differ exactly in debugging flags
 - [ ] `deploy.sh` cannot install without a confirmation and never uses `tcpip`/`usb`
@@ -171,14 +171,14 @@ Record the outputs (text) in the KB doc and in `status.md` Artifacts. Install on
   - What does IL2CPP do, and why does XREAL require it with ARM64?
   - Where does the final manifest come from, and how do you prove what permissions shipped?
   - Why move the XR Origin rather than the camera?
-  - How does a later block add an object to the Bootstrap scene without editing the builder?
+  - How does a later block add an object to the Bootstrap scene without editing the builder, and why is the scene not committed?
   - What does the SDK-less compile check prove, and why can't the normal build prove it?
   - What is the difference between a Development Build and a release build here?
 
 ## Completion Criteria
 
 - [ ] Both APKs build headlessly with clean logs; sizes, hashes and `aapt2` outputs recorded
-- [ ] Bootstrap scene generated by code (with the contributor extension point) and listed as build scene 0
+- [ ] Bootstrap scene generated by code into the gitignored `Assets/Scenes/Generated/` (with the contributor extension point) and passed to the build explicitly
 - [ ] SDK-less compile check passes; `RESEARCH.md` license rows recorded
 - [ ] Device scripts exist and enforce the safety rules
 - [ ] KB doc and index updated

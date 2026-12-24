@@ -50,7 +50,7 @@ Deliver the M0 skeleton every later plan builds on: assemblies and test infrastr
 ## Verification Strategy
 
 - Assemblies and test runner work → `tools/unity/run-tests.sh EditMode` and `PlayMode`, results XML parsed (`total > 0`, `failed = 0`), output pasted in task-01's status (rung 2, PlayMode smoke rung 3)
-- Build is scripted and reproducible → `tools/unity/build.sh dev` and `release` exit 0 with a clean log (`error CS` absent); `aapt2 dump permissions` of both APKs recorded; the scene builder is idempotent and a throwaway contributor appears in the regenerated scene (task-02, rung 1 + artifact)
+- Build is scripted and reproducible → `tools/unity/build.sh dev` and `release` exit 0 with a clean log (`error CS` absent); `aapt2 dump permissions` of both APKs recorded; the scene builder writes the gitignored generated scene, regenerates an equivalent scene on rerun, a throwaway contributor appears in it, and `git status` stays clean (task-02, rung 1 + artifact)
 - A clone without the XREAL SDK compiles → `tools/unity/check-no-sdk-compile.sh` passes (task-02, rung 1)
 - Licenses before dependencies → `RESEARCH.md` rows for `com.unity.xr.legacyinputhelpers` and the TMP font exist before the manifest change and the TMP import (task-02; reviewed in the diff)
 - SCS runs on the glasses with the workarounds → device logcat shows `SCS.NetBind` `bindProcessToNetwork(...) -> true` before `Loader init success`, no `nr_leopard_mcu_id`, a `[SCS.XREAL] Lens dimming…` line; the owner confirms world-locked content and clear lenses on device (task-03, rungs 4 and 5; risk area: native interop, so a real device pass with no waiver)
@@ -60,6 +60,7 @@ Deliver the M0 skeleton every later plan builds on: assemblies and test infrastr
 - Debug HUD → `HudLinesTests` (EditMode) and a PlayMode test that a fake `IHudLineSource` registered from test code appears on the HUD; owner sees it head-locked in the glasses (task-04, rungs 3 and 5)
 - Build info reaches the player → device `[SCS.Session]` line shows the XREAL package version and commit from the generated `Resources` asset, and `git status` is clean after a build (task-04, rung 4)
 - Permissions and lifecycle → EditMode tests of every state transition and of `PermissionRequirements` ordering; a PlayMode test that a second registered permission is requested after CAMERA; device run showing CAMERA granted before the USB prompt and correct pause/resume/unplug states in logcat (task-05, rung 4; risk area: permissions, so a real device pass)
+- Measurement convention exists → `docs/measurements/README.md` with the constraint-2 template, created before the first measurement file (task-03; reviewed in the diff)
 - Unity line decided → decision record with build/run evidence from both editors in `docs/measurements/unity-line-{date}.md`, DEV_SETUP section 2 and RESEARCH updated (task-06, rung 4)
 - Fresh reviewer: pending (planning PR review)
 
@@ -106,6 +107,8 @@ Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts 
 | `tools/device/device-info.sh` | Read-only device/version facts (task-02) |
 | `tools/device/logcat.sh` | Tag-filtered logcat, live or `-d` dump (task-02) |
 | `tools/device/check-session.sh` | PASS/FAIL check of the XREAL session start in a log (task-03); part of the device check list |
+| `docs/measurements/README.md` | Naming and the constraint-2 metadata template for every measurement file (task-03) |
+| `SCS-Unity-Project/Assets/Scenes/Generated/Bootstrap.unity` | Generated, gitignored build artifact (task-02; ROADMAP convention 7); never committed |
 
 ### Public API this plan provides to later plans
 
@@ -118,6 +121,8 @@ Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts 
 | `IBootstrapSceneContributor`, `BootstrapSceneContext` (add objects to the Bootstrap scene) | `SCS.Editor/Build/` | phase-1/task-02-build-and-deploy |
 | `IPermissionGate`, `PermissionRequirements`, `XrealSettingsSetup.ManifestPermissions` (request and declare permissions) | `SCS.Core/Permissions/`, `SCS.XREAL.Editor` | phase-3/task-05-permissions-and-lifecycle |
 | `AppStateMachine`, `AppState` | `SCS.Core/App/` | phase-3/task-05-permissions-and-lifecycle |
+| `XrealSessionState` (is the XREAL session up?) | `SCS.XREAL/Session/` | phase-3/task-05-permissions-and-lifecycle |
+| Assembly references: `SCS.Editor` → `SCS.Core`, `SCS.Runtime` (task-04); `SCS.Runtime` → gated `SCS.XREAL`, `Unity.XR.Management` with `versionDefines` → `SCS_XREAL` (task-05); `SCS.XREAL` → `SCS.Core` (task-05) | `.asmdef` files | Later plans must not re-add these references |
 
 ## Defects
 
@@ -138,8 +143,10 @@ Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts 
 |------|----------|--------|
 | 2026-12-24 | Bootstrap rig uses XR Core Utils `XROrigin` with the legacy `TrackedPoseDriver` and no XR Interaction Toolkit | Avoids adding XRI, Input System and hand-tracking samples for a captioning app that needs only head pose; the fallback is recorded under Open Questions |
 | 2026-12-24 | `deploy.sh` never installs without an explicit owner confirmation, and never runs `adb tcpip`/`adb usb` | AGENTS.md constraint 12 |
-| 2026-12-24 | A Unity 6.3 migration, if chosen, becomes its own task | Keeps task-06 a decision block; editor changes are separate reviewed commits |
-| 2026-12-24 | The Bootstrap scene is extended only through `IBootstrapSceneContributor` classes | One builder, no patched scenes, no same-file edits across tasks and plans (ROADMAP convention 7; planning review) |
+| 2026-12-24 | A Unity 6.3 migration, if chosen, becomes its own task | Keeps task-06 a spike with kill criteria (fallback: stay on 6000.0.85f2); editor changes are separate reviewed commits |
+| 2026-12-24 | The Bootstrap scene is extended only through `IBootstrapSceneContributor` classes, and the scene itself is a gitignored build artifact regenerated by every build | One builder, no patched scenes, no scene YAML merges when plan branches meet, no `EditorBuildSettings` churn (ROADMAP convention 7; planning review round 2) |
+| 2026-12-24 | Each block that adds an asmdef reference owns that `.asmdef` edit (task-04: `SCS.Editor`; task-05: `SCS.Runtime`, `SCS.XREAL`) | ROADMAP section 2; review round 2 found unowned references |
+| 2026-12-24 | `AppController` is created at runtime by `ScsBootstrap`, not by a new scene contributor | `ScsBootstrap` is already installed by task-04's contributor; one fewer scene object to keep in sync |
 | 2026-12-24 | HUD lines, permissions and (later) the event sink are registries/interfaces in `SCS.Core` | Keeps assembly references one-way (ROADMAP section 2; planning review) |
 | 2026-12-24 | License rows for `legacyinputhelpers` and the TMP font are recorded by task-02 (phase 1) | AGENTS.md constraint 4 requires them before adding; `RESEARCH.md` belongs to task-03 in phase 2 (planning review) |
 | 2026-12-24 | D1 compares 6000.0.85f2 with 6.3 LTS only; 6000.7 LTS is excluded | Newest line, not XREAL-listed, and 6.3 is supported past the demo (task-06) |

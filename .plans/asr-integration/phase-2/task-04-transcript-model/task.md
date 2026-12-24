@@ -34,7 +34,8 @@ Captions must "render partial text promptly and revise it without jumping the en
 
 - Contract: `.plans/asr-integration/contracts/recognizer-events.md` (frozen in task-01). Consume only its types.
 - `audio-capture` `task-03-resampler` documents its group delay and corrects it (the single place); `task-02-audio-source-bridge` documents chunk first-sample timestamps. Read their KB doc and code first, and name the single place of correction in this task's KB doc.
-- Pipeline events: contract `timebase-replay/contracts/pipeline-events.md` defines `asr/partial` (`capture_ns` = first audio sample of the segment; data `words`, `text_len`, `text`, `stable_prefix_words`) and `asr/final` (data `words`, `text_len`, `text`, `end_ns`). The event-log writer, not the emitter, drops `text` unless the file header allows it (that contract's rule 3), so the emitter always passes it. `emit_ns` is the result's `emitted_capture_ns` (when the engine produced the text). The sink interface `IEventSink` lives in `SCS.Core` (`timebase-replay` `phase-4/task-08-pipeline-event-log`, merged before this plan).
+- **Revision** (recognizer-events contract rule 11): the transcript segment's `Revision` is the `revision` of the last `RecognizerResult` ingested for it, adopted unchanged (the model never renumbers). `captions-anchoring` `task-03-caption-and-panel-rendering` and `task-04-association-v1` read `TranscriptSegment.Revision` and put the same number on `caption/shown` and `association/decision`, so `m1-evaluation` can join a decision to the exact text version it concerned. This block also adds `revision` to the `asr/partial` and `asr/final` data (an additive key under the pipeline-events contract's additive rule).
+- Pipeline events: contract `timebase-replay/contracts/pipeline-events.md` defines `asr/partial` (`capture_ns` = first audio sample of the segment; data `words`, `text_len`, `text`, `stable_prefix_words`) and `asr/final` (data `words`, `text_len`, `text`, `end_ns`); this block adds `revision` to both (additive). The event-log writer, not the emitter, drops `text` unless the file header allows it (that contract's rule 3), so the emitter always passes it. `emit_ns` is the result's `emitted_capture_ns` (when the engine produced the text). The sink interface `IEventSink` lives in `SCS.Core` (`timebase-replay` `phase-4/task-08-pipeline-event-log`, merged before this plan).
 - Consumers: `captions-anchoring` `task-03-caption-and-panel-rendering` (renders stable vs tail) and `task-04-association-v1` (association by time); `m1-evaluation` `task-01-metrics-scripts` (reads the `asr/*` events). Their needs: per-segment stable text, tail text, final flag, word times when available, segment span, emit time.
 - `SCS.Core` is engine-free, C# 9, allocation-conscious (the model updates every frame results arrive; avoid LINQ and per-update string churn where practical, e.g. keep word lists and only build display strings when the text changed).
 
@@ -49,8 +50,8 @@ Captions must "render partial text promptly and revise it without jumping the en
 ## Scope
 
 ### In
-- `TranscriptModel` (ingests results, keeps segments), `TranscriptSegment` (id, stable words, tail words, final flag, spans, emit times, revision count), stability policy object with tunable parameters
-- `TranscriptEventEmitter`: after each ingest, emits one `asr/partial` or `asr/final` event through `IEventSink` per the pipeline-events contract (allocation-conscious: reuses the data payload)
+- `TranscriptModel` (ingests results, keeps segments), `TranscriptSegment` (id, stable words, tail words, final flag, spans, emit times, `Revision` = the recognizer revision of the last ingested result), stability policy object with tunable parameters
+- `TranscriptEventEmitter`: after each ingest, emits one `asr/partial` or `asr/final` event through `IEventSink` per the pipeline-events contract, with `revision` set to the segment's `Revision` (allocation-conscious: reuses the data payload)
 - Word-time handling when the engine provides words; segment-span-only fallback (distribute nothing; association uses spans)
 - Change notifications for consumers that are cheap to poll (version counters per segment)
 - EditMode tests with `FakeRecognizer` scripts
@@ -70,8 +71,10 @@ Captions must "render partial text promptly and revise it without jumping the en
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Speech/TranscriptModelTests.cs` | create | Scripted scenarios |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Speech/TranscriptTimingTests.cs` | create | Capture-time verification, single delay accounting |
 | `SCS-Unity-Project/Assets/SCS/Core/Speech/TranscriptEventEmitter.cs` | create | `asr/partial` and `asr/final` through `IEventSink` |
-| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Speech/TranscriptEventEmitterTests.cs` | create | Fake sink: event types, keys, `capture_ns`/`emit_ns`, stable-prefix count |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Speech/TranscriptEventEmitterTests.cs` | create | `MemoryEventSink`: event types, keys, `capture_ns`/`emit_ns`, stable-prefix count, `revision` |
 | `docs/ai-knowledge/development/transcript-timing.md` | create | KB doc: where each delay is corrected, stability parameters and their provenance (separate from task-03's `asr-bridge.md`, which links to it) |
+
+No `.asmdef` changes: all files are in `SCS.Core` and `SCS.Tests.EditMode`. The end-to-end timing test uses the `audio-capture` resampler (also `SCS.Core`) and `MemoryEventSink` (`SCS.Core`, `timebase-replay`).
 
 ### Do NOT Modify
 
@@ -86,7 +89,7 @@ Captions must "render partial text promptly and revise it without jumping the en
 Show two scripted partial sequences (one growing, one revising a recent word) and what the wearer should see at each step. Explain the stable prefix / tail idea. Alternatives rejected: rendering each partial verbatim (text jumps); waiting for finals only (too slow for conversation); character-level diffing (unstable with subword tokens; word-level is simpler to read).
 
 ### Step 2: Segment state
-Write `TranscriptSegment`: words (text + optional times), `StableWordCount`, final flag, spans, first-partial and final emit times, revision count. Explain invariants: the stable count never decreases; stable words never change; the final replaces the tail and may only *append* to the stable prefix, never edit it. If an engine's final contradicts the stable prefix, keep the prefix, log the conflict at debug level and count it (a metric for tuning).
+Write `TranscriptSegment`: words (text + optional times), `StableWordCount`, final flag, spans, first-partial and final emit times, `Revision` (the last ingested result's `revision`, never renumbered; contract rule 11). Explain invariants: the stable count never decreases; stable words never change; the final replaces the tail and may only *append* to the stable prefix, never edit it. If an engine's final contradicts the stable prefix, keep the prefix, log the conflict at debug level and count it (a metric for tuning).
 
 ### Step 3: Stability policy
 Write `StabilityPolicy`: a word becomes stable when it has been unchanged across K consecutive revisions **or** is older than D of audio behind the segment end. K and D are tunable, with defaults taken from the benchmark logs (not invented: record where they came from). Show tests at the boundaries.
@@ -98,10 +101,10 @@ Take word and segment times from the contract fields only (the producer already 
 Write `TranscriptModel`: ingest via `Ingest(in RecognizerResult)`, keep a bounded history of segments (older finals released), expose per-segment version counters so renderers rebuild strings only when something changed. Show how a consumer polls it each frame without allocation.
 
 ### Step 5b: Event emitter
-Write `TranscriptEventEmitter`: subscribes to the model's per-segment changes and emits `asr/partial` (with `stable_prefix_words`) or `asr/final` (with `end_ns`) through `IEventSink`, `segment_id` set, `capture_ns` = segment start, `emit_ns` = the result's `emitted_capture_ns`, `text` always passed (the writer gates it). Show the event for one partial and one final, and explain why emission sits here rather than in the bridge (only the model knows the stable prefix, and both producers, device and Editor, then emit identically).
+Write `TranscriptEventEmitter`: subscribes to the model's per-segment changes and emits `asr/partial` (with `stable_prefix_words`) or `asr/final` (with `end_ns`) through `IEventSink`, `segment_id` and `revision` set, `capture_ns` = segment start, `emit_ns` = the result's `emitted_capture_ns`, `text` always passed (the writer gates it). Show the event for one partial and one final, and explain why emission sits here rather than in the bridge (only the model knows the stable prefix, and both producers, device and Editor, then emit identically).
 
 ### Step 6: Tests
-Scenarios: growing partials; revision of the last word; revision attempt inside the stable prefix (prefix kept, conflict counted); empty partials; empty final (segment dropped); reset mid-segment; long utterance hitting the engine's max-length endpoint; many segments (history bound); word times absent (span-only). Emitter (fake `IEventSink`): one event per ingest with the right stage/type, keys exactly as the pipeline-events contract lists, `capture_ns`/`emit_ns` from the result, `stable_prefix_words` matching the model. Run `tools/unity/run-tests.sh EditMode` and report counts.
+Scenarios: growing partials; revision of the last word; revision attempt inside the stable prefix (prefix kept, conflict counted); empty partials; empty final (segment dropped); reset mid-segment; long utterance hitting the engine's max-length endpoint; many segments (history bound); word times absent (span-only). Emitter (`MemoryEventSink` from `timebase-replay` `phase-4/task-08-pipeline-event-log`): one event per ingest with the right stage/type, keys exactly as the pipeline-events contract lists plus `revision`, `capture_ns`/`emit_ns` from the result, `stable_prefix_words` matching the model, `revision` equal to the ingested result's revision (and equal to `TranscriptSegment.Revision`). Run `tools/unity/run-tests.sh EditMode` and report counts.
 
 ## Testing
 
@@ -119,7 +122,8 @@ Scenarios: growing partials; revision of the last word; revision attempt inside 
 
 - [ ] Stable text can never be rewritten, including by a final
 - [ ] Group delay corrected in exactly one place (`audio-capture` `task-03-resampler`), named in the KB doc, and verified (not re-applied) here
-- [ ] `asr/*` events carry exactly the contract's keys; text gating is left to the writer
+- [ ] `asr/*` events carry exactly the contract's keys plus the additive `revision`; text gating is left to the writer
+- [ ] `TranscriptSegment.Revision` is the recognizer's revision, never renumbered
 - [ ] Stability parameters come from observed engine behaviour, with their source recorded
 - [ ] No `UnityEngine` reference; no per-frame string building when nothing changed
 
@@ -128,6 +132,7 @@ Questions you should be able to answer:
 2. What is group delay, and why does it matter when matching words to mouth movement?
 3. Why is the stable prefix allowed to grow but never shrink?
 4. How would you tune K and D, and what trade-off does each make?
+5. Why must the association decision and the shown caption carry the same `revision` as the transcript segment?
 
 ## Completion Criteria
 

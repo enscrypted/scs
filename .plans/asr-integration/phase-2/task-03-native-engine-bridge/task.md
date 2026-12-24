@@ -18,7 +18,7 @@ What may change after D6:
 
 ## Objective
 
-Wrap the chosen engine in Android code (provisionally an Android library module, `ScsAsr.androidlib`; see Step 2 for a local AAR) that decodes on its own worker thread from a bounded input queue and posts results to an output queue. Implement `IStreamingRecognizer` in C# (`SCS.Android`) on top of it, polling results each frame and converting engine sample offsets to capture time with task-01's `CaptureTimeAnchors`, with an Editor stub, and register it in `RecognizerRegistry`. Drive it from the live audio pipeline through task-01's `AudioToRecognizerPump` and show live recognized text in the glasses debug HUD.
+Wrap the chosen engine in Android code (provisionally an Android library module, `ScsAsr.androidlib`; see Step 2 for a local AAR) that decodes on its own worker thread from a bounded input queue and posts results to an output queue. Implement `IStreamingRecognizer` in C# (`SCS.Android`) on top of it, polling results each frame and converting engine offsets to capture time with task-01's `CaptureTimeAnchors` in the pump-assigned input index space (contract rule 2), with `GetStats` for load counters, an Editor stub, and registration in `RecognizerRegistry`. Drive it from the live audio pipeline through task-01's `AudioToRecognizerPump` in a dev-only harness build and show live recognized text in the glasses debug HUD.
 
 ## Why it matters
 
@@ -37,9 +37,10 @@ This is where speech recognition first runs inside SCS on the real device, next 
 - Contract (frozen in task-01): `.plans/asr-integration/contracts/recognizer-events.md`. Behaviour rules 1–3, 6–9 apply here. Time conversion uses `CaptureTimeAnchors` (task-01), never a running `first + sampleIndex/16000` clock.
 - Native bridge pattern (SCS-Unity-Project/AGENTS.md): C# interface + Editor stub + Android implementation; `AndroidJavaObject`/`AndroidJavaClass` in `using`; no closure callbacks under IL2CPP; marshal to the main thread. Results are polled; no `AndroidJavaProxy` per result.
 - Existing Android library pattern to copy (structure only): `Assets/Plugins/Android/ScsGlassesNet.androidlib/` (own `build.gradle`, own manifest, no custom main manifest).
-- Audio input: `audio-capture` delivers 16 kHz mono chunks from `task-03-resampler` (group delay already corrected there, the single place) and speech regions from `task-04-levels-and-vad`. task-01's `AudioToRecognizerPump` turns them into `RecognizerInputChunk`s (`sequence`, `vad_speech`). The bridge records an anchor per accepted chunk (`sequence`, stream first sample, count, first-sample capture ns) in C#, forwards samples to Java, the Java side reports results as stream sample offsets, and C# converts them through the anchors (contract rule 2). Java never sees capture times.
+- Audio input: `audio-capture` delivers 16 kHz mono chunks from `task-03-resampler` (group delay already corrected there, the single place) and speech regions from `task-04-levels-and-vad`. task-01's `AudioToRecognizerPump` turns them into `RecognizerInputChunk`s (`sequence`, `vad_speech`). The bridge records an anchor per accepted chunk (`sequence`, the pump-assigned `stream_first_sample`, count, first-sample capture ns) in C#, and forwards samples **together with their `stream_first_sample`** to Java. The Java side never keeps a sample counter of its own: it remembers the input index of the first sample fed to the engine since the engine's last reset (the segment base), adds the engine's own offset to it (sherpa-onnx result and token timestamps are relative to the last endpoint `reset` of the stream; Moonshine per its API reference), and reports results as input-index offsets. C# converts them through the anchors (contract rule 2). Java never sees capture times. A dropped chunk therefore leaves a hole in the index space and cannot shift any later word.
 - Models: `ModelProvisioner` (task-02, `SCS.Runtime`) yields the on-disk model directory; the Runtime component passes the path to the bridge (`SCS.Android` never references `SCS.Runtime`; ROADMAP section 2).
 - Debug HUD from `foundations` `phase-2/task-04-logging-and-session-info`: lines are added through the `HudLines` registry in `SCS.Core` (ROADMAP convention 8). Recognized text is shown there, never logged above debug (contract rule 9; AGENTS.md constraint 3).
+- **Getting the harness onto the device** (ROADMAP convention 7): `SpeechHudFeed` is a dev tool, so it is installed by a `[RuntimeInitializeOnLoadMethod]` driver compiled only when the build variant define `SCS_ASR_HARNESS` is set. This block adds an `asr-harness` variant to `ScsBuild` (the same pattern `timebase-replay` `phase-2/task-03-clock-domain-probe` used for its probe variant), so a normal development build never contains the harness. That also keeps convention 13: in a harness build the harness is the audio source's only consumer.
 - Pipeline events: `asr/partial` and `asr/final` are emitted by task-04's `TranscriptEventEmitter` (it knows the stable prefix), not by this block. task-04 runs in parallel with this block, so this block's dev harness does not wire the emitter; phase-3/task-06-device-load-test wires both together, and `captions-anchoring` `task-05-m1-pipeline-wiring` does so in the app pipeline. Here the HUD is the only output.
 - Licenses: task-02 recorded the engine library's license in `RESEARCH.md` before this block adds the dependency; confirm the row exists and matches the version you add.
 - XREAL's AARs bring their own native libraries; check the merged APK for duplicates (`unzip -l build.apk | grep '\.so$'`).
@@ -56,11 +57,11 @@ This is where speech recognition first runs inside SCS on the real device, next 
 ## Scope
 
 ### In
-- Engine wrapper: Java (or Kotlin, matching the benchmark app) class with `start(modelDir, config)`, `accept(float[] samples, int count, int sequence)`, `flush()`, `reset()`, `pollResults(...)` (results carry stream sample offsets), `stop()`, `queuedChunks()`; worker thread; bounded input queue; output queue. Provisionally in `ScsAsr.androidlib`; for a local release AAR, Step 2 decides between that and loose Java sources under `Assets/Plugins/Android/ScsAsr/` compiled into `unityLibrary` beside the fetched AAR
-- `SCS.Android` C# `AndroidStreamingRecognizer : IStreamingRecognizer` (anchors via `CaptureTimeAnchors`) plus `EditorStreamingRecognizerStub` (logs once, returns no results), both registered in `RecognizerRegistry` at load time
+- Engine wrapper: Java (or Kotlin, matching the benchmark app) class with `start(modelDir, config)`, `accept(float[] samples, int count, int sequence, long streamFirstSample)`, `flush()`, `reset()`, `pollResults(...)` (results carry input-index offsets), `stop()`, and stats getters (`queuedChunks()`, `droppedChunks()`, `gaps()`, `decodedThroughIndex()`); worker thread; bounded input queue (capacity as a maximum buffered audio duration, recorded in the KB doc; contract rule 8); output queue. Provisionally in `ScsAsr.androidlib`; for a local release AAR, Step 2 decides between that and loose Java sources under `Assets/Plugins/Android/ScsAsr/` compiled into `unityLibrary` beside the fetched AAR
+- `SCS.Android` C# `AndroidStreamingRecognizer : IStreamingRecognizer` (anchors via `CaptureTimeAnchors`; `GetStats` fills `RecognizerStats`, computing `BehindNs` from the newest accepted chunk's capture time and the anchor of `decodedThroughIndex()`) plus `EditorStreamingRecognizerStub` (logs once, returns no results), both registered in `RecognizerRegistry` at load time
 - Native-library packaging so the APK carries one `libc++_shared.so` (and one ONNX Runtime if both XREAL and the engine bundle it), verified on the built APK (convention 11)
-- A dev harness in `SCS.Runtime` that runs audio source → resampler → VAD → `AudioToRecognizerPump` → recognizer each frame and shows live text, queue depth and drop counters in the HUD and logs
-- A small device conformance check: a known synthetic chunk stream (e.g. a TTS-free sine/silence pattern for timing plus the owner reading a short script) to confirm events and timing direction
+- A dev harness in `SCS.Runtime`, installed only in `asr-harness` builds, that runs audio source → resampler → VAD → `AudioToRecognizerPump` → recognizer each frame and shows live text and `GetStats` counters (queue depth, drops, gaps, behind) in the HUD and logs
+- A small device conformance check: a known synthetic chunk stream (e.g. a TTS-free sine/silence pattern for timing plus the owner reading a short script) to confirm events and timing direction, including a forced drop (a debug switch that makes the worker drop one queued chunk) followed by speech whose word times must not shift (contract "Verification Approach")
 - KB doc for the ASR bridge
 
 ### Out
@@ -80,7 +81,10 @@ This is where speech recognition first runs inside SCS on the real device, next 
 | `SCS-Unity-Project/Assets/SCS/Android/Speech/AndroidStreamingRecognizer.cs` | create | `IStreamingRecognizer` over JNI, polling, anchors |
 | `SCS-Unity-Project/Assets/SCS/Android/Speech/EditorStreamingRecognizerStub.cs` | create | Editor stub |
 | `SCS-Unity-Project/Assets/SCS/Android/Speech/AndroidRecognizerRegistration.cs` | create | Registers the Android implementation (or the stub in the Editor) in `RecognizerRegistry` |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Speech/SpeechHudFeed.cs` | create | Dev harness: drives audio → pump → recognizer each frame, drains results, feeds `HudLines` (no event emission; see Context) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Speech/SpeechHudFeed.cs` | create | Dev harness: drives audio → pump → recognizer each frame, drains results, feeds `HudLines` (no event emission; see Context); contains its own static `[RuntimeInitializeOnLoadMethod]` installer, compiled only under `SCS_ASR_HARNESS` (convention 7) |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/ScsBuild.cs` | modify | Add the `asr-harness` build variant (development build + `SCS_ASR_HARNESS` define for that build only); a `foundations` file, modified after that plan merged |
+| `tools/unity/build.sh` | modify (only if it has no variant argument yet) | Pass the variant name through, as `timebase-replay` `phase-2/task-03-clock-domain-probe` did |
+| `SCS-Unity-Project/Assets/SCS/Runtime/SCS.Runtime.asmdef` | modify (only if `SCS.Android` is not referenced yet) | `SpeechHudFeed` uses the audio source and the Android registration; an earlier plan (`audio-capture`) may already have added the reference; record which in status.md |
 | `SCS-Unity-Project/Assets/link.xml` or `[Preserve]` attributes | create/modify | Keep JNI-reached members (constraint 10) |
 | `docs/ai-knowledge/development/asr-bridge.md` | create | KB doc |
 | `SCS-Unity-Project/AGENTS.md` | modify | One line in the key files table |
@@ -92,6 +96,8 @@ This is where speech recognition first runs inside SCS on the real device, next 
 - Everything task-01 created in `SCS-Unity-Project/Assets/SCS/Core/Speech/` (interface, types, anchors, pump, registry, fake) — frozen contract surface; change only via the contract change protocol
 - `RESEARCH.md`, `tools/models/**`, `.gitignore` — task-02 (merged; if the AAR destination must change, record an adaptation and ask the owner)
 - `SCS-Unity-Project/Assets/Plugins/Android/ScsGlassesNet.androidlib/**`, `gradleTemplate.properties` — foundations/Android 17 workarounds (read only); a custom launcher Gradle template is a `ProjectSettings` change only the owner approves (convention 11)
+- `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef`, `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/SCS.Tests.PlayMode.asmdef` — owned in this phase by phase-2/task-05-editor-asr-backend
+- `BootstrapSceneBuilder` and the generated Bootstrap scene — foundations; never edited (convention 7)
 
 ## Implementation Steps
 
@@ -105,23 +111,27 @@ Get the engine into the Gradle build with an empty wrapper class:
 
 Then build an APK and list the `.so` files (`unzip -l build.apk | grep '\.so$'`). If duplicates of `libc++_shared.so` or ONNX Runtime appear (XREAL plus the engine), decide which copy is newer and ABI-compatible, add `packaging { jniLibs { pickFirsts ... } }`, rebuild, and **check the built APK** to see whether a rule in a library module took effect (ROADMAP convention 11). If it did not, the app-level fix is a custom launcher Gradle template: stop and ask the owner, because enabling it is a `ProjectSettings` change. Explain the risk of a wrong pick. Record what was found in the KB doc. Kill criterion 3 applies if no single copy works.
 
+**Split point** (ROADMAP convention 16): after Step 2 the APK builds with the engine packaged and exactly one `libc++_shared.so`, and the XREAL session still starts. The owner may stop here, commit on the task branch and continue with Step 3 in a new session.
+
 ### Step 3: Java worker
-Implement `ScsRecognizer`: worker thread started in `start`, engine created on the worker thread, bounded `LinkedBlockingQueue` of chunk objects drawn from a small reusable pool (avoid per-chunk allocation), decode loop, endpoint → final, a stream sample counter that only says *where in the input stream* a result lies (offsets, never times), gap detection by `sequence` (finalize before accepting), drop-oldest when full with a counter. Results go to an output queue as compact records (kind, segment id, revision, text, segment start/end stream sample offsets, optional token offsets, worker clock reading `SystemClock.elapsedRealtimeNanos()` as `emitted_capture_ns`). Show the decode loop and explain endpointing settings taken from the benchmark.
+Implement `ScsRecognizer`: worker thread started in `start`, engine created on the worker thread, bounded `LinkedBlockingQueue` of chunk objects (each carrying `sequence` and `streamFirstSample`) drawn from a small reusable pool (avoid per-chunk allocation), decode loop, endpoint → final. **No independent sample counter**: the worker keeps the segment base (the `streamFirstSample` of the first chunk fed since the engine's last reset) and reports every offset as `segmentBase + engineRelativeOffset`, which also absorbs sherpa-onnx's endpoint-relative timestamps. Gap detection by `sequence` (finalize, reset the engine stream, new segment base, before decoding the new chunk); drop-oldest when full, counted, and treated as a gap for the next decoded chunk (contract rules 7–8). Results go to an output queue as compact records (kind, segment id, revision, text, segment start/end stream sample offsets, optional token offsets, worker clock reading `SystemClock.elapsedRealtimeNanos()` as `emitted_capture_ns`). Show the decode loop and explain endpointing settings taken from the benchmark.
 
 ### Step 4: C# bridge
-Implement `AndroidStreamingRecognizer`: one `AndroidJavaObject`, cached method IDs where Unity allows it; `Accept` records an anchor in `CaptureTimeAnchors` (sequence, stream first sample, count, first-sample capture ns), copies samples into a reused `float[]` and calls once per chunk (or batches several chunks if profiling shows JNI cost matters); `TryDequeue` polls a batch of results once per frame into a managed queue and converts stream sample offsets to capture nanoseconds through the anchors, pruning anchors behind the oldest open segment. Guard with `#if UNITY_ANDROID && !UNITY_EDITOR`, plus the Editor stub, and register both in `RecognizerRegistry` (`AndroidRecognizerRegistration`). Show the code and point out every place an allocation could happen per frame.
+Implement `AndroidStreamingRecognizer`: one `AndroidJavaObject`, cached method IDs where Unity allows it; `Accept` records an anchor in `CaptureTimeAnchors` from the chunk's own fields (sequence, pump-assigned `stream_first_sample`, count, first-sample capture ns; the bridge computes no index itself), passes the chunk to Java (if the managed-array call allocates per call, use the direct-`ByteBuffer` approach `audio-capture` `task-02-audio-source-bridge` chose and say so) and calls once per chunk (or batches several chunks if profiling shows JNI cost matters); `TryDequeue` polls a batch of results once per frame into a managed queue and converts input-index offsets to capture nanoseconds through the anchors, pruning anchors behind the oldest open segment. `GetStats` reads the Java counters at most once per frame (cached), so the HUD and `AsrQueueReporter` (phase-3/task-06) can call it freely. Guard with `#if UNITY_ANDROID && !UNITY_EDITOR`, plus the Editor stub, and register both in `RecognizerRegistry` (`AndroidRecognizerRegistration`). Show the code and point out every place an allocation could happen per frame.
 
 ### Step 5: HUD feed and conformance check
-`SpeechHudFeed` (dev harness in `SCS.Runtime`, the composition root) gets the recognizer from `RecognizerRegistry`, each frame drains the audio source through the resampler and VAD into `AudioToRecognizerPump`, pumps into the recognizer, drains results, and shows the latest partial/final plus queue depth and drop count through `HudLines`. Device run (deploy script; ask before install): launch from Control Glasses, speak a short script, see the text in the glasses. Logcat shows worker start, model load time, queue depth bounded, no drops in a quiet session, no text above debug. Use the Unity Profiler over the adb tunnel to check main-thread cost of `Accept` + `TryDequeue` (record observations as observations, not measurements, unless constraint-2 metadata is captured).
+`SpeechHudFeed` (dev harness in `SCS.Runtime`, the composition root; installed by its `SCS_ASR_HARNESS`-gated `[RuntimeInitializeOnLoadMethod]` installer) gets the recognizer from `RecognizerRegistry`, each frame drains the audio source through the resampler and VAD into `AudioToRecognizerPump`, pumps into the recognizer, drains results, and shows the latest partial/final plus the `GetStats` counters through `HudLines`. Add the `asr-harness` variant to `ScsBuild` and show that a normal development build does not contain the harness (compile both, check the define). Device run (deploy script with the `asr-harness` build; ask before install): launch from Control Glasses, speak a short script, see the text in the glasses. Then flip the forced-drop debug switch once and confirm in debug-level logs that the open segment was finalized and that the next words' capture times follow their own chunks' anchors. Logcat shows worker start, model load time, queue depth bounded, no drops in a quiet session, no text above debug. Use the Unity Profiler over the adb tunnel to check main-thread cost of `Accept` + `TryDequeue` (record observations as observations, not measurements, unless constraint-2 metadata is captured).
 
 ### Step 6: KB doc
-Write `docs/ai-knowledge/development/asr-bridge.md`: architecture, threading, packaging findings, how to read the logs, known gotchas. Run `check-kb-index`.
+Write `docs/ai-knowledge/development/asr-bridge.md`: architecture, threading, the input index space and segment-base rebasing, the queue capacity chosen (maximum buffered audio duration, from the observed worst frame hitch; contract rule 8), packaging findings, the `asr-harness` build variant, how to read the logs, known gotchas. Run `check-kb-index`.
 
 ## Testing
 
 - [ ] EditMode: existing tests (including task-01's anchor and pump tests) pass; this block adds no Core logic, so no new EditMode tests unless a helper is extracted (then it goes to a new file and gets tests)
 - [ ] Rung 1: batchmode compile clean
-- [ ] Rung 4: device run with live text in the glasses; logcat proof lines recorded in status.md (worker started, model loaded, queue depth, zero drops in quiet speech); `unzip -l` shows exactly one `libc++_shared.so`; the packaging mechanism that achieved it is named
+- [ ] Rung 4: device run (`asr-harness` build) with live text in the glasses; logcat proof lines recorded in status.md (worker started, model loaded, queue depth, zero drops in quiet speech); `unzip -l` shows exactly one `libc++_shared.so`; the packaging mechanism that achieved it is named
+- [ ] Forced-drop check on device: `GetStats` shows one drop and one gap; later word times are not shifted (debug-level logs, consenting speech)
+- [ ] A normal development build contains no `SpeechHudFeed` installer (define absent; compile check)
 - [ ] Conformance: event sequence obeys contract rules 1–3, 6–8 on device (checked from debug-level logs in a private dev session with consenting speech only)
 - [ ] `pre-commit-check` passes
 - Test data: owner's own speech reading a short script (consenting), synthetic tone/silence patterns
@@ -139,15 +149,17 @@ Write `docs/ai-knowledge/development/asr-bridge.md`: architecture, threading, pa
 - [ ] Exactly one `libc++_shared.so` in the APK, and the pick is justified
 - [ ] No recognized text in logs above debug; HUD only
 - [ ] Engine license was recorded (task-02) before the dependency was added
-- [ ] Times come from the anchors, not a running sample clock
+- [ ] Times come from the anchors in the pump-assigned index space, not a running sample clock in Java
+- [ ] The harness is installed only in `asr-harness` builds (convention 7)
 - [ ] No assembly reference from `SCS.Android` to `SCS.Runtime`; the recognizer is obtained from `RecognizerRegistry`
 
 Questions you should be able to answer:
 1. Why does decoding run on its own thread, and what happens when it falls behind?
-2. How does a result's stream sample offset become a capture timestamp, and why don't we just count samples from the start?
+2. How does a result's engine offset become a capture timestamp, why does the pump (not the Java worker) own the input sample index, and what would go wrong after a dropped chunk if Java counted samples itself?
 3. Why can two copies of `libc++_shared.so` break the app, how did we pick one, and how did we prove the rule took effect?
-5. Why can a library module not simply depend on a local `.aar`, and where did the release AAR end up?
-4. Where are the per-frame costs on Unity's main thread, and how did we keep them allocation-free?
+4. Why can a library module not simply depend on a local `.aar`, and where did the release AAR end up?
+5. Where are the per-frame costs on Unity's main thread, and how did we keep them allocation-free?
+6. How does the harness get into a build, and why is it not in every development build?
 
 ## Completion Criteria
 

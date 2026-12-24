@@ -31,9 +31,11 @@ M1's core promise is that a caption follows the speaker. The Eye frame is alread
 - `timebase-replay` provides `PoseSample` (`timeNs`, Unity world axes, `timeQuality`), `TimedRingBuffer<T>` and pose interpolation (`timebase-replay/contracts/sensor-samples.md`, `phase-1/task-02-sample-types-and-buffers`). Use them; do not write a second pose buffer.
 - `vision-face-tracking` provides tracks with IDs (`task-04-face-tracker`) built from `FaceObservation`s whose landmarks include `eye_left_outer`, `eye_right_outer` and the face `bbox`, normalised to the original frame, top-left origin, plus `frame_capture_ns` (`face-observations` contract). Check the landmark names in the merged KB doc; use an eye-centre pair if the contract has one, otherwise outer eye corners with their own prior.
 - The population prior for the chosen eye-landmark distance must come from a cited anthropometric source (for example Dodgson 2004 for interpupillary distance). Record the value used, its source, and that it is an **assumption to tune**, in the KB doc. Never present it as measured on this project.
-- `SCS.Core` is engine-free; anchoring math lives there. A dev-build-only debug overlay in `SCS.Runtime` shows the anchor as a small marker for the rung-5 check, installed with `[RuntimeInitializeOnLoadMethod]` (the same pattern as `LensDimmingReset`), so no scene edit is needed in this task.
+- `SCS.Core` is engine-free; anchoring math lives there. A dev-build-only debug overlay in `SCS.Runtime` shows the anchor as a small marker for the rung-5 check. It gets into the app through its own dev-only `[RuntimeInitializeOnLoadMethod]` installer (ROADMAP convention 7; the same pattern as `LensDimmingReset`), so no scene or builder edit is needed.
+- **Anchor space.** Anchors are computed in **XR tracking space** (the space `PoseSample` head poses are reported in). They are not world-space Unity positions until the XR Origin's transform is applied; the overlay here and the caption views (task-03, wired by task-05) apply that transform when placing objects. If the XR Origin is ever moved or recentered, anchors stay correct because the conversion happens at render time. Recorded in the KB doc.
+- **Anchor feed.** The overlay draws whatever the engine-free `AnchorFeed` registry (`SCS.Core`, created here) currently provides. Until the M1 pipeline exists, the overlay's own dev driver computes anchors from tracks and frames and publishes them to `AnchorFeed`; when task-05 installs the pipeline, the pipeline publishes its anchors to `AnchorFeed` and this block's driver stops computing (it checks `AnchorFeed.HasExternalSource`). Task-05 therefore uses this block's API and never edits its files (ROADMAP convention 10).
 - Hot path rules: no allocations, LINQ or closures in per-frame code (AGENTS.md constraint 10).
-- Pipeline events (ROADMAP section 3, convention 1): this block builds the anchoring stage, so it emits `caption/anchor` events (`x`, `y`, `z` world metres, `visible`; `capture_ns` = the frame timestamp used) through the `IEventSink` interface in `SCS.Core` from `timebase-replay` `phase-4/task-08-pipeline-event-log`, as defined in `timebase-replay/contracts/pipeline-events.md`. The estimator stays pure; a small engine-free emitter receives the sink by constructor. Task-05 supplies the real session sink.
+- Pipeline events (ROADMAP section 3, convention 1): this block builds the anchoring stage, so it emits `caption/anchor` events (`x`, `y`, `z` in metres, XR tracking space (the contract's "world" coordinates mean tracking space; flagged to the contract owner), `visible`; `capture_ns` = the frame timestamp used) through the `IEventSink` interface in `SCS.Core` from `timebase-replay` `phase-4/task-08-pipeline-event-log`, as defined in `timebase-replay/contracts/pipeline-events.md`. The estimator stays pure; a small engine-free emitter receives the sink by constructor. Task-05 supplies the real session sink.
 - Debug output: the overlay's depth/quality lines go to the HUD through the `HudLines` registry in `SCS.Core` (ROADMAP convention 8).
 
 ## Before You Start
@@ -59,20 +61,25 @@ M1's core promise is that a caption follows the speaker. The Eye frame is alread
 | `SCS-Unity-Project/Assets/SCS/Core/Anchoring/OneEuroFilter.cs` | create | Scalar filter; a `Vector3` wrapper |
 | `SCS-Unity-Project/Assets/SCS/Core/Anchoring/AnchorSmoother.cs` | create | Per-track smoothing, deadband, max angular speed, hold-then-release on track loss |
 | `SCS-Unity-Project/Assets/SCS/Core/Anchoring/AnchorResult.cs` | create | Track id, world position, capture time, quality flags (pose missing, depth clamped, stale) |
+| `SCS-Unity-Project/Assets/SCS/Core/Anchoring/AnchorFeed.cs` | create | Engine-free registry of the current anchors (tracking space) plus `HasExternalSource`; the debug overlay reads it, the pipeline (task-05) publishes to it |
 | `SCS-Unity-Project/Assets/SCS/Core/Anchoring/AnchorEventEmitter.cs` | create | Maps `AnchorResult` to `caption/anchor` events on an injected `IEventSink`; rate-limited (owner-set constant) so the log is not flooded |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Anchoring/AnchorDebugOverlay.cs` | create | Dev builds only (`DEVELOPMENT_BUILD`); marker per anchor; off in release |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Anchoring/AnchorDebugOverlay.cs` | create | Dev builds only (`DEVELOPMENT_BUILD`); marker per anchor from `AnchorFeed`, converted from tracking space through the XR Origin transform; compiled out of release |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Anchoring/AnchorProbeDriver.cs` | create | Dev-only installer (`[RuntimeInitializeOnLoadMethod]`, `#if DEVELOPMENT_BUILD`, ROADMAP convention 7): creates the overlay and, while `AnchorFeed.HasExternalSource` is false, computes anchors from the frame/pose sources and tracks and publishes them |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/FaceAnchorEstimatorTests.cs` | create | Static-face/rotating-head, stale-pose, missing-pose tests |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/OneEuroFilterTests.cs` | create | Step response, jitter reduction, speed adaptation |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/AnchorSmootherTests.cs` | create | Deadband, rate limit, track loss |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/AnchorFeedTests.cs` | create | Publish/read, external-source flag hands over from the probe driver to an external publisher |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Anchoring/AnchorEventEmitterTests.cs` | create | Event fields, capture time = frame time, rate limit; uses `MemoryEventSink` (from `timebase-replay` `phase-4/task-08-pipeline-event-log`) |
-| `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` | modify | Anchoring section, prior and its source, tuned parameters (created by task-01; see Conflict Avoidance Notes) |
+| `docs/ai-knowledge/architecture/face-anchoring.md` | create | Anchoring pipeline, anchor space, prior and its source (assumption to tune), clamp range, tuned filter values, known limits; links to task-01's `camera-geometry.md` (not edited here; ROADMAP convention 10) |
 
 ### Do NOT Modify
 
 - `SCS-Unity-Project/Assets/SCS/Core/Geometry/**`, `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Camera/**` — owned by task-01 (merged; changes need an adaptation note)
 - `SCS-Unity-Project/Assets/SCS/Runtime/Captions/**`, `SCS-Unity-Project/Assets/SCS/Core/Captions/**` — owned by task-03
 - `SCS-Unity-Project/Assets/SCS/Core/Association/**` — owned by task-04
-- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/M1PipelineContributor.cs`, `SCS-Unity-Project/Assets/Scenes/**` — owned by task-05
+- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Core/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/M1PipelineContributor.cs` — owned by task-05
+- `docs/ai-knowledge/architecture/camera-geometry.md` — task-01 (link to it, do not edit)
+- Generated scenes (`SCS-Unity-Project/Assets/Scenes/Generated/`) — gitignored build artifacts (ROADMAP convention 7), never edited
 - Pose buffer, sample types and `IEventSink` from `timebase-replay` — use, do not change
 - `TECHNICAL_DESIGN.md`, `RESEARCH.md` — owned by task-05 and task-01 respectively in this plan
 
@@ -91,29 +98,30 @@ Implement depth from the eye-landmark pixel distance (`fx · prior / pixels`), c
 Implement from the authors' description (cite the page in a comment), scalar first, then a `Vector3` wrapper. Tests: a step input converges; a jittery stationary signal has lower variance after filtering; a fast ramp has less lag with a higher beta. The agent explains how min cutoff and beta change behaviour and what the owner will tune in step 6.
 
 ### Step 5: `AnchorSmoother` and the debug overlay
-Per track: One Euro on the world point, a small angular deadband (as seen from the head) so tiny changes do not move the caption, a maximum angular speed, and on track loss hold the last anchor for an owner-set time and then release. Add `AnchorDebugOverlay` (dev builds only) that draws a small marker at each anchor and registers depth/quality lines with `HudLines`. Then `AnchorEventEmitter`: show the event mapping against the contract, its test with `MemoryEventSink`, and why anchors are rate-limited in the log while the caption itself updates every frame. It reads tracks and frames through the existing interfaces; it is deleted or superseded when task-05 wires the pipeline.
+Per track: One Euro on the world point, a small angular deadband (as seen from the head) so tiny changes do not move the caption, a maximum angular speed, and on track loss hold the last anchor for an owner-set time and then release. Add `AnchorFeed`, `AnchorDebugOverlay` (dev builds only) that draws a small marker at each anchor (tracking space → XR Origin transform) and registers depth/quality lines with `HudLines`, and `AnchorProbeDriver`, the dev-only installer that feeds anchors until an external source takes over. Show `AnchorFeedTests` for the hand-over. Then `AnchorEventEmitter`: show the event mapping against the contract, its test with `MemoryEventSink`, and why anchors are rate-limited in the log while the caption itself updates every frame. The probe driver reads tracks and frames through the existing interfaces; once task-05's pipeline publishes to `AnchorFeed`, the driver stops computing and the overlay simply shows the pipeline's anchors.
 
 ### Step 6: Owner device check (rung 5) and tuning
 Before the check, the owner writes the acceptance wording into `status.md` (for example "the marker stays on the face while I turn my head left and right at a normal pace"). Then: speaker (consenting person, or a printed face on a stand) stationary; wearer turns their head slowly and briskly, steps sideways, leans in. Tune min cutoff, beta, deadband and the depth clamp with the owner. Record the final values and the qualitative result in the KB doc. If the marker visibly lags during turns even after tuning, that is kill criterion 1 of the plan: stop and report.
 
 ## Testing
 
-- [ ] EditMode: `FaceAnchorEstimatorTests`, `OneEuroFilterTests`, `AnchorSmootherTests`, `AnchorEventEmitterTests` via `tools/unity/run-tests.sh EditMode`, XML parsed (`total > 0`, `failed = 0`) → overview "Anchoring math and latency compensation"
-- [ ] Device: dev build with the overlay; logcat shows anchor quality flags; owner rung-5 check against the pre-written acceptance wording → overview "Anchor stability on device"
+- [ ] EditMode: `FaceAnchorEstimatorTests`, `OneEuroFilterTests`, `AnchorSmootherTests`, `AnchorFeedTests`, `AnchorEventEmitterTests` via `tools/unity/run-tests.sh EditMode`, XML parsed (`total > 0`, `failed = 0`) → overview "Anchoring math and latency compensation"
+- [ ] Device: development build (the probe driver installs the overlay); logcat shows anchor quality flags; owner rung-5 check against the pre-written acceptance wording → overview "Anchor stability on device"
 - [ ] Existing tests still pass; `pre-commit-check` passes
 - Test data: synthetic poses and faces; for the device check, a consenting person or a printed face. No recording needed; if the owner wants one for later replay, use the `timebase-replay` recorder with consent
 
 ## Documentation / KB Updates
 
-- [ ] Anchoring section in `camera-geometry-and-anchoring.md`: pipeline, prior value and source marked as an assumption, clamp range, tuned filter values, known limits (yaw, children/large faces, depth error)
-- [ ] `check-kb-index` if the KB index entry changes
+- [ ] New `face-anchoring.md`: pipeline, anchor space (tracking space, XR Origin transform at render), prior value and source marked as an assumption, clamp range, tuned filter values, known limits (yaw, children/large faces, depth error); links to `camera-geometry.md`
+- [ ] `check-kb-index`
 
 ## Owner Review Checklist
 
 - [ ] The estimator takes the pose at `frame_capture_ns`, never "current" pose; the stale-pose test exists and fails when it should
 - [ ] No extrapolation beyond the pose buffer; missing pose is flagged
 - [ ] The depth prior has a cited source and is labelled as an assumption
-- [ ] The debug overlay cannot appear in release builds
+- [ ] The debug overlay and probe driver cannot appear in release builds
+- [ ] Anchors are documented and handled as tracking-space positions; the XR Origin transform is applied at render time only
 - [ ] No allocations in per-frame paths (look for `new`, LINQ, lambdas in loops)
 - Questions you should be able to answer:
   - Why does using the latest head pose make captions drift during head turns?
@@ -144,5 +152,6 @@ Before the check, the owner writes the acceptance wording into `status.md` (for 
 
 ## Conflict Avoidance Notes
 
-- `docs/ai-knowledge/architecture/camera-geometry-and-anchoring.md` was created by task-01; this task depends on task-01 and only adds its anchoring section (ROADMAP convention 10).
-- `AnchorDebugOverlay.cs` created here is later modified (gated or retired) by task-05, which depends on this task.
+- Every file in the table above is owned only by this task within the plan (ROADMAP convention 10, strict). Anchoring documentation lives in this task's own `face-anchoring.md`; task-01's `camera-geometry.md` is linked, not edited.
+- Task-05 integrates through this block's public API (`AnchorFeed`, `AnchorEventEmitter`, the estimator and smoother) and does not modify `AnchorDebugOverlay.cs` or `AnchorProbeDriver.cs`.
+- KB index rows added by `check-kb-index` are mechanical bookkeeping.

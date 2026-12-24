@@ -77,8 +77,10 @@ Paths in this table are repo-relative. Short paths starting with `Assets/`, `Pac
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Diagnostics/CameraPermissionCheck.cs` | create | Dev-only; references `SCS.Core` only; exposes a static `Run(...)` that `AppController` calls (Runtime → XREAL, gated by `SCS_XREAL`); start/stop capture; never touches frames |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Editor/XrealSettingsSetup.cs` | modify | Introduce `ManifestPermissions` (the single list later plans extend) with `CAMERA`; applied to `AddtionalPermissions` idempotently |
 | `SCS-Unity-Project/Assets/SCS/Runtime/App/AppStateHudLine.cs` | create | `IHudLineSource` registered with `HudLines`; `DebugHud.cs` itself is not edited |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Bootstrap/ScsBootstrap.cs` | modify | Create controller; NeverSleep in dev |
-| `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/AppControllerContributor.cs`, `Assets/Scenes/Bootstrap.unity` | create / modify (regenerated) | Only if the controller is a scene component: a new `IBootstrapSceneContributor`, never an edit to the builder |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Bootstrap/ScsBootstrap.cs` | modify | Creates `AppController` at runtime (ScsBootstrap itself is installed by phase-2/task-04's `RuntimeRootContributor`, ROADMAP convention 7, so no new contributor and no scene edit); NeverSleep in dev |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Session/XrealSessionState.cs` | create | Static, allocation-free query: loader initialized and active loader is XREAL (the check `LensDimmingReset` uses); called by `AppController` under `#if SCS_XREAL` |
+| `SCS-Unity-Project/Assets/SCS/Runtime/SCS.Runtime.asmdef` | modify | Add `SCS.XREAL` and `Unity.XR.Management` references plus a `versionDefines` entry (`com.xreal.xr` → `SCS_XREAL`), so XREAL calls compile only with the SDK (ROADMAP section 2) |
+| `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/SCS.XREAL.asmdef` | modify | Add the `SCS.Core` reference (needed by `CameraPermissionCheck`; later plans must not re-add it) |
 | `SCS-Unity-Project/Assets/XR/Settings/XREALSettings.asset` | modify (by the settings script) | Called out |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/App/AppStateMachineTests.cs` | create | Every transition and every rejected transition |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Permissions/PermissionRequirementsTests.cs` | create | Ordering (CAMERA first), duplicates, required-for-running flag |
@@ -88,7 +90,7 @@ Paths in this table are repo-relative. Short paths starting with `Assets/`, `Pac
 
 ### Do NOT Modify
 
-- `ProjectVersion.txt`, `Packages/*`, `DEV_SETUP.md` section 2, `RESEARCH.md` Unity table, `docs/measurements/unity-line-*`: owned by phase-3/task-06-unity-line-decision
+- `ProjectVersion.txt`, `Packages/*`, `DEV_SETUP.md`, `RESEARCH.md`, `TODO.md`, `.plans/ROADMAP.md`, `docs/measurements/**`: owned by phase-3/task-06-unity-line-decision in this phase
 - `Assets/Plugins/Android/**`
 
 ## Implementation Steps
@@ -103,7 +105,7 @@ Write `AppStateMachineTests` as a transition table (valid transitions produce th
 Write `IPermissionGate`, `PermissionState` and `PermissionRequirements` in `SCS.Core` with `PermissionRequirementsTests` first; explain why the API lives in Core (reference direction) and how a later plan uses it (register a requirement + add one manifest entry; no edits to the state machine). Then explain Unity's `Permission.RequestUserPermission` with `PermissionCallbacks`. These are C# delegates, not native callbacks, but they can arrive outside the expected frame, so queue results for the main thread. Implement `PermissionGate`: it asks for the registered permissions in `order` (CAMERA first), and reports granted, denied, or denied-and-don't-ask-again. Editor stub: granted. Add `ManifestPermissions` with `CAMERA` in `XrealSettingsSetup` and re-apply settings. Verify with `aapt2 dump permissions`. Document the API in the KB doc.
 
 ### Step 4: `AppController` and the HUD state line
-Wire Unity callbacks, loader polling (low rate, no allocations) and gate results into the machine; log transitions (`SCS.App`); show the state on the HUD by registering an `IHudLineSource` with `HudLines` (phase-2/task-04); set NeverSleep in dev. PlayMode tests with fake gate and loader.
+Add the asmdef references (gated `SCS.XREAL`, `Unity.XR.Management`, the `versionDefines` entry) and `XrealSessionState`; explain why the reference is gated and why `ScsBootstrap` (already in the scene) creates the controller instead of a new scene contributor. Wire Unity callbacks, loader polling through `XrealSessionState` (low rate, no allocations; Editor and SDK-less builds report "no glasses") and gate results into the machine; log transitions (`SCS.App`); show the state on the HUD by registering an `IHudLineSource` with `HudLines` (phase-2/task-04); set NeverSleep in dev. PlayMode tests with fake gate and loader. Re-run `tools/unity/check-no-sdk-compile.sh` (phase-1/task-02): the new gated reference must keep the SDK-less clone compiling.
 
 ### Step 5: Dev-only camera permission check
 `CameraPermissionCheck` (`SCS.XREAL`, dev builds only): after `Running` and CAMERA granted, start capture once, wait for the USB dialog outcome or the first update event, log success/failure, stop. Explain why it never touches frame data (privacy; the frame source is a later block).
@@ -118,6 +120,7 @@ Fresh install (owner OK; no `-g`), then run the dialog sequence. Record: dialog 
 - [ ] `run-tests.sh EditMode` / `PlayMode` PASS (total > 0)
 - [ ] Device: logcat shows CAMERA granted before the USB prompt; the state sequence for each observed case is recorded (rung 4)
 - [ ] `aapt2` shows CAMERA declared
+- [ ] `check-no-sdk-compile.sh` passes after the gated `SCS.Runtime` → `SCS.XREAL` reference (rung 1)
 - [ ] `pre-commit-check` passes
 - Test data: none (camera started without reading frames)
 

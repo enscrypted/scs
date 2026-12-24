@@ -7,7 +7,7 @@
 **Depends On**: phase-2/task-03-sherpa-onnx-zipformer, phase-2/task-04-moonshine-streaming
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
-**Verification rung required**: 4 (sustained runs on the S25 on battery; time series pulled and summarized)
+**Verification rung required**: rung-4-equivalent evidence for the standalone bench app (ROADMAP convention 15): sustained runs on the S25 on battery; time series pulled and summarized; `drift.py` tests reported as `pytest: N passed`. No Unity rung is claimed
 **Revisit before executing**: ⚠ which configurations are "top" depends on task-03/04 results; ⚠ whether glasses-attached runs are feasible (overview Open Questions)
 
 What may change: the number of configurations (2–3) and the session length (set by the owner); whether the glasses are attached.
@@ -82,8 +82,8 @@ Result file: protocol and constraint-2 metadata, per-configuration thermal timel
 
 ## Testing
 
-- [ ] `pytest tools/eval/tests/test_drift.py` passes (counts reported)
-- [ ] Each device run produced a complete JSONL time series (rung 4)
+- [ ] `tools/eval/.venv/bin/python -m pytest tools/eval/tests/test_drift.py` passes; report `pytest: N passed, M failed`
+- [ ] Each device run produced a complete JSONL time series (rung-4-equivalent for the bench app)
 - [ ] `pre-commit-check` passes; no traces or raw results committed
 
 ## Documentation / KB Updates

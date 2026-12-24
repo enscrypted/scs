@@ -7,7 +7,7 @@
 **Depends On**: phase-1/task-01-corpus-and-metrics, phase-1/task-02-bench-app-skeleton
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
-**Verification rung required**: 4 (engine runs the corpus on the S25; results pulled, summarized, recorded per constraint 2)
+**Verification rung required**: rung-4-equivalent evidence for the standalone bench app (ROADMAP convention 15): the engine runs the corpus on the S25; results pulled, summarized and recorded per constraint 2. No Unity rung is claimed
 **Revisit before executing**: ⚠ glasses scripted subset availability (task-01 / `audio-capture` `task-05-audio-recording-and-av-sync`); ⚠ current sherpa-onnx release and English streaming model list (re-check; 2.0.4 and the model names below are as of 2026-12-24; anything not recorded in RESEARCH.md by task-02 blocks this task)
 
 What may change: if the glasses subset is missing, run LibriSpeech + MUSAN mixes now and re-run the glasses subset when it exists (same configurations, recorded as a follow-up result file).
@@ -88,12 +88,12 @@ One model, one config, a few utterances on the S25 in real-time mode; check even
 Write the config files; agree with the owner on the matrix size before running. Cool-down protocol between runs (task-02 README stub: thermal status NONE and a recorded idle period). Run real-time (latency) and max-speed (RTF) for each config over all subsets with `run-bench.sh --flavor sherpa --models-dir … --config …`.
 
 ### Step 5: Summarize and record
-Pull results, run `scs_eval` report, write `docs/measurements/asr-bench-sherpa-{date}.md` with constraint-2 metadata, per-subset WER and latency distributions (n, median, p90, p95, max), RTF, peak PSS, APK size, notes on failure modes (hallucinated words, long silences, numbers). Compare against the owner's WER threshold. Mention the third-party figure only as context, labelled.
+Pull results, run `tools/eval/.venv/bin/python -m scs_eval report` (latency distributions from real-time runs, on wall time as defined in task-01; RTF from max-speed runs), write `docs/measurements/asr-bench-sherpa-{date}.md` with constraint-2 metadata, per-subset WER and latency distributions (n, median, p90, p95, max), RTF, peak PSS, APK size, notes on failure modes (hallucinated words, long silences, numbers). Compare against the owner's WER threshold. Mention the third-party figure only as context, labelled.
 
 ## Testing
 
 - [ ] Kotlin unit test for the adapter's config parsing and sample conversion (PCM16 → float scaling)
-- [ ] Device runs (rung 4) complete for every matrix entry; JSONL parses; report generated
+- [ ] Device runs complete for every matrix entry (rung-4-equivalent for the bench app); JSONL parses; report generated
 - [ ] `git status` clean of AARs, models, corpus, raw results; `pre-commit-check` passes
 
 Test data: task-01 corpus (licensed + consenting scripted recordings), outside git.

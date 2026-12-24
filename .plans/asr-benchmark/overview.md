@@ -24,9 +24,9 @@ Build a reusable ASR evaluation toolkit (Python metrics + a standalone Android b
 ## Scope
 
 ### In Scope
-- `tools/eval/scs_eval/` Python package: text normalization, WER, latency metrics, distribution reports, results template (shared later with `m1-evaluation`)
+- `tools/eval/scs_eval/` Python package (created and installed editable by `timebase-replay`; extended here): text normalization, a hand-built WER (no new dependency), wall-time latency metrics, distribution reports, results template (shared later with `m1-evaluation`)
 - Corpus definition: LibriSpeech test-clean subset, original conversational scripts read by consenting speakers through the glasses, hand-labelled speaking intervals for short clips in the canonical `labels.csv` format (ROADMAP convention 3; nanoseconds from file start for corpus files), MUSAN noise mixing at controlled SNRs
-- License records in `RESEARCH.md` for every engine artifact and model, written by phase-1/task-02-bench-app-skeleton before anything is fetched (AGENTS.md constraint 4, ROADMAP convention 9)
+- License records in `RESEARCH.md` (dev-only) for the bench app's build tooling and every engine artifact and model, written by phase-1/task-02-bench-app-skeleton before anything is added or fetched (AGENTS.md constraint 4, ROADMAP conventions 9 and 10); this plan adds no Python package
 - A standalone Kotlin Android benchmark app in `tools/asr-bench/android/` with an engine adapter interface, real-time and max-speed feeding, event timestamps, thermal and memory sampling, JSONL output
 - Adapters for sherpa-onnx 2.0.4 (streaming Zipformer, English) and Moonshine 0.1.6 (streaming, English Tiny/Small/Medium); Vosk as an optional baseline
 - Sustained thermal runs for the top configurations
@@ -50,12 +50,12 @@ Build a reusable ASR evaluation toolkit (Python metrics + a standalone Android b
 
 ## Verification Strategy
 
-- Metrics compute what they claim (WER, latencies, distributions) → pytest unit tests with hand-computed fixtures in `tools/eval/tests/` (task-01)
-- Benchmark harness timestamps and feeding are correct → null/echo adapter run on the S25: real-time feeding takes audio-duration wall time, events are monotonic, JSONL parses with `scs_eval` (task-02, rung 4)
-- Each engine runs the full corpus on the S25 → result files with per-utterance JSONL pulled and summarized; constraint-2 metadata complete (task-03, task-04, rung 4)
-- Sustained behavior measured → thermal status/headroom time series and RTF/latency drift for each top configuration over the owner-set session length, on battery (task-05, rung 4)
+- Metrics compute what they claim (WER, latencies, distributions) → pytest unit tests with hand-computed fixtures in `tools/eval/tests/`, run with `tools/eval/.venv/bin/python -m pytest` and reported as `pytest: N passed` (task-01; ROADMAP convention 15: Mac-side Python claims no Unity rung)
+- Benchmark harness timestamps and feeding are correct → null/echo adapter run on the S25: `check_results.py` (standard library only) reports wall vs audio duration in real-time mode, monotonic events and `utt_start` records (task-02; rung-4-equivalent evidence for the standalone bench app, convention 15)
+- Each engine runs the full corpus on the S25 → result files with per-utterance JSONL pulled and summarized; latency on wall time from real-time runs, RTF from max-speed runs; constraint-2 metadata complete (task-03, task-04; rung-4-equivalent for the bench app)
+- Sustained behavior measured → thermal status/headroom time series and RTF/latency drift for each top configuration over the owner-set session length, on battery (task-05; rung-4-equivalent for the bench app)
 - Licenses before dependencies → RESEARCH.md rows for every artifact and model exist before phase 2 fetches anything (task-02 Step 0; reviewer check; `fetch-bench-models.sh` refuses unrecorded entries); licensing is an AGENTS.md risk area: both reviewers plus re-review
-- Decision traceable → task-06's `compare.py` regenerates the report table from the result data, with pytest on fixture files (task-06, rung 2); the report cites only numbers present in the result files; RESEARCH.md rows checked against what was actually used
+- Decision traceable → task-06's `compare.py` regenerates the report table from the result data, with pytest on fixture files (task-06; `pytest: N passed`, no Unity rung); the report cites only numbers present in the result files; RESEARCH.md rows checked against what was actually used
 - WER threshold set before measuring → committed in `tools/asr-bench/README.md` by task-01; tasks 03/04 check it exists before any engine run
 - No model weights, AARs, corpus audio or recordings committed → `pre-commit-check` and `git status` review in every task; gitignore entries added in task-01/02
 - Fresh reviewer: pending (planning PR review)
@@ -73,11 +73,11 @@ Build a reusable ASR evaluation toolkit (Python metrics + a standalone Android b
 
 | Task Path | Title | Phase | Depends On | Blocks |
 |-----------|-------|-------|------------|--------|
-| phase-1/task-01-corpus-and-metrics | Corpus definition and the `scs_eval` metrics package | 1 | — | — |
-| phase-1/task-02-bench-app-skeleton | License records and standalone Android benchmark app with a null adapter | 1 | — | — |
-| phase-2/task-03-sherpa-onnx-zipformer | sherpa-onnx streaming Zipformer on the S25 CPU | 2 | phase-1/task-01-corpus-and-metrics, phase-1/task-02-bench-app-skeleton | — |
-| phase-2/task-04-moonshine-streaming | Moonshine streaming on the S25 CPU | 2 | phase-1/task-01-corpus-and-metrics, phase-1/task-02-bench-app-skeleton | — |
-| phase-3/task-05-sustained-thermal-runs | Sustained thermal runs of the top configurations | 3 | phase-2/task-03-sherpa-onnx-zipformer, phase-2/task-04-moonshine-streaming | — |
+| phase-1/task-01-corpus-and-metrics | Corpus definition and the `scs_eval` metrics package | 1 | — | phase-2/task-03-sherpa-onnx-zipformer, phase-2/task-04-moonshine-streaming |
+| phase-1/task-02-bench-app-skeleton | License records and standalone Android benchmark app with a null adapter | 1 | — | phase-2/task-03-sherpa-onnx-zipformer, phase-2/task-04-moonshine-streaming |
+| phase-2/task-03-sherpa-onnx-zipformer | sherpa-onnx streaming Zipformer on the S25 CPU | 2 | phase-1/task-01-corpus-and-metrics, phase-1/task-02-bench-app-skeleton | phase-3/task-05-sustained-thermal-runs |
+| phase-2/task-04-moonshine-streaming | Moonshine streaming on the S25 CPU | 2 | phase-1/task-01-corpus-and-metrics, phase-1/task-02-bench-app-skeleton | phase-3/task-05-sustained-thermal-runs |
+| phase-3/task-05-sustained-thermal-runs | Sustained thermal runs of the top configurations | 3 | phase-2/task-03-sherpa-onnx-zipformer, phase-2/task-04-moonshine-streaming | phase-4/task-06-engine-decision |
 | phase-4/task-06-engine-decision | Engine and model decision (D6) | 4 | phase-3/task-05-sustained-thermal-runs | — |
 
 ## Branch Convention
@@ -88,26 +88,30 @@ Plan branch: `plan/asr-benchmark`, cut from `origin/master` when the plan starts
 
 | File/Directory | Relevance |
 |----------------|-----------|
-| `tools/eval/scs_eval/__init__.py` | Package created by `timebase-replay` `phase-2/task-03-clock-domain-probe`; task-01 extends the package |
+| `tools/eval/scs_eval/__init__.py` | Package created and installed editable (`tools/eval/pyproject.toml`) by `timebase-replay` `phase-2/task-03-clock-domain-probe`; task-01 extends the package |
 | `tools/eval/scs_eval/normalize.py` | Versioned text normalization for WER (task-01) |
-| `tools/eval/scs_eval/wer.py` | WER via jiwer, with substitution/deletion/insertion counts (task-01) |
-| `tools/eval/scs_eval/latency.py` | First-partial latency, finalization latency, word emission delay, RTF (task-01) |
+| `tools/eval/scs_eval/wer.py` | Hand-built word-level edit distance with substitution/deletion/insertion counts (task-01) |
+| `tools/eval/scs_eval/latency.py` | First-partial and finalization latency on wall time (real-time runs), word emission delay, RTF (task-01) |
 | `tools/eval/scs_eval/stats.py` | Distribution summary: n, median, p90, p95, max, one stated percentile method (task-01) |
+| `tools/eval/scs_eval/drift.py` | Windowed medians/p95 of RTF and latency, thermal status timeline (task-05) |
 | `tools/eval/scs_eval/sessions/labels.py` | The only Python `labels.csv` reader (from `timebase-replay` `phase-3/task-04-session-format`); reused here, not duplicated |
 | `tools/eval/scs_eval/report.py`, `results_template.md` | Results Markdown with constraint-2 metadata (task-01) |
 | `tools/eval/scs_eval/__main__.py` | CLI: `python -m scs_eval report|wer|labels-check` (task-01); `m1-evaluation` `task-01-metrics-scripts` adds subcommands and placement modules |
 | `tools/eval/tests/` | pytest tests for the package |
-| `tools/eval/requirements.txt` | Created by `timebase-replay` `phase-2/task-03-clock-domain-probe`; task-01 adds jiwer, soundfile, pytest |
+| `tools/eval/requirements.txt` | Owned by `timebase-replay`; not modified by this plan (numpy, soundfile and pytest come from there; WER needs no new package) |
 | `tools/asr-bench/corpus/manifest.example.json`, `labels.example.csv` | Corpus manifest and label examples; real manifests, labels and audio live outside git |
 | `tools/asr-bench/scripts/` | Original conversational scripts read by consenting speakers |
 | `tools/asr-bench/prepare_corpus.py` | Resample, cut sessions into utterance files with re-based labels, mix noise |
 | `tools/asr-bench/android/` | Standalone Kotlin benchmark app (Gradle) |
 | `tools/asr-bench/run-bench.sh` | Push corpus/models/config, start a run, pull results (`--models-dir`, `--config`) |
+| `tools/asr-bench/check_results.py` | Standard-library validator for pulled bench JSONL (task-02) |
+| `tools/asr-bench/configs/` | Per-engine configuration matrix files: `sherpa-*.json` (task-03), `moonshine-*.json` (task-04) |
+| `tools/asr-bench/sustained-protocol.md` | Sustained-run checklist, conditions and cool-down rule (task-05) |
 | `tools/asr-bench/fetch-bench-models.sh`, `tools/asr-bench/models/{engine}.manifest.json` | Bench-only artifact fetch (URL, SHA-256, license; artifacts gitignored); the app's `tools/models/fetch-models.sh` is separate (ROADMAP convention 6) |
 | `tools/asr-bench/compare.py` | Regenerates the D6 comparison table from result data (task-06) |
 | `docs/measurements/asr-bench-*.md`, `asr-decision-*.md` | Result and decision records (constraint 2) |
 | `docs/ai-knowledge/integrations/asr-engine.md` | KB doc written by task-06 |
-| `RESEARCH.md` | License rows (task-02, before phase 2), decision snapshot (task-06) |
+| `RESEARCH.md` | License rows, dev-only (task-02, before anything is added or fetched), decision snapshot (task-06) |
 
 ## Defects
 
@@ -127,8 +131,11 @@ Plan branch: `plan/asr-benchmark`, cut from `origin/master` when the plan starts
 |------|----------|--------|
 | 2026-12-24 | Benchmark outside Unity first, in a standalone Android app | Isolates engine behavior, iterates faster than IL2CPP builds; the in-app load test belongs to `asr-integration` `phase-3/task-06-device-load-test` |
 | 2026-12-24 | CPU only | AGENTS.md / TECHNICAL_DESIGN: CPU baseline before any NPU work |
+| 2026-12-24 | WER implemented by hand; no jiwer dependency | Learning goal (the owner wants ASR internals); avoids a new package and a same-phase `RESEARCH.md`/`requirements.txt` edit by task-01 (review round 2, convention 10) |
+| 2026-12-24 | Latency measured on wall time in real-time runs; audio position kept as a diagnostic | Engine processing delay appears only in wall time (review round 2) |
+| 2026-12-24 | task-02 checks its device runs with a standard-library `check_results.py`, not `scs_eval` | Keeps the two phase-1 tasks independent (review round 2) |
 | 2026-12-24 | task-02 records every phase-2 artifact's license in RESEARCH.md before phase 2 | AGENTS.md constraint 4 (record before adding) without two same-phase tasks editing RESEARCH.md (review round 1) |
-| 2026-12-24 | Keep task-06 as its own block with a tested `compare.py` (rung 2) | A decision-only block had no valid rung; folding it into task-05 would mix long device runs with analysis in one sitting (review round 1) |
+| 2026-12-24 | Keep task-06 as its own block with a tested `compare.py` (pytest evidence, convention 15) | A decision-only block had no valid rung; folding it into task-05 would mix long device runs with analysis in one sitting (review round 1) |
 
 ## Risks
 
@@ -154,5 +161,5 @@ Plan branch: `plan/asr-benchmark`, cut from `origin/master` when the plan starts
 
 - **Related plans**: [`foundations`](../foundations/overview.md) (device scripts), [`timebase-replay`](../timebase-replay/overview.md) (`labels.csv` schema in `contracts/session-format.md`, `tools/eval/requirements.txt`), [`audio-capture`](../audio-capture/overview.md) (`task-05-audio-recording-and-av-sync` recorder for glasses recordings), [`asr-integration`](../asr-integration/overview.md) (consumes D6), [`m1-evaluation`](../m1-evaluation/overview.md) (extends `scs_eval`)
 - **Design / spec docs**: [TECHNICAL_DESIGN — Audio and speech](../../TECHNICAL_DESIGN.md#audio-and-speech), [RESEARCH — Software stack options](../../RESEARCH.md#software-stack-options-december-2026), [DEV_SETUP — Python environment](../../DEV_SETUP.md#10-python-environment-for-evaluation-tools)
-- Versions checked 2026-12-24: sherpa-onnx 2.0.4 (GitHub release assets include `sherpa-onnx-2.0.4.aar` and `sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar`), Moonshine `ai.moonshine:moonshine-voice` 0.1.6 (Maven Central), Silero VAD v6.3, jiwer 4.0.0, numpy 2.5.5, soundfile 0.14.0
+- Versions checked 2026-12-24: sherpa-onnx 2.0.4 (GitHub release assets include `sherpa-onnx-2.0.4.aar` and `sherpa-onnx-native-lib-osx-aarch64-2.0.4.jar`), Moonshine `ai.moonshine:moonshine-voice` 0.1.6 (Maven Central), Silero VAD v6.3, numpy 2.5.5, soundfile 0.14.0 (jiwer 4.0.0 read as a reference implementation only, not a dependency)
 - Links checked 2026-12-24

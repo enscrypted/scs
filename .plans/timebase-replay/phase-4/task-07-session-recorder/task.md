@@ -36,7 +36,9 @@ Golden sessions are the test data for all of M1: replayed in the Editor they mak
 ## Context
 
 - `BackgroundSessionWriter`, track writers, `SessionContext` and the frozen `session-format` contract from task-04 (with the D5 decision); `XrealFrameSource`/`XrealPoseSource` from task-05; `ScsTime.Source` from task-01. Starting a recording calls `SessionContext` to begin a **new** session (ROADMAP convention 2), so the recording and the events logged during it share one directory; the event log (task-08) follows the session change on its own.
-- Testable logic lives in `SCS.Core` (`Core/Recording/`: the recorder state machine, caps, `IRecorderTrack`), so EditMode tests need only the `SCS.Core` reference the test assembly already has. `SCS.Runtime` holds only the Unity-facing parts (wiring real sources, UI, indicator) — it is the composition root that may reference `SCS.XREAL` (ROADMAP section 2).
+- Testable logic lives in `SCS.Core` (`Core/Recording/`: the recorder state machine, caps, `IRecorderTrack`), so EditMode tests need only the `SCS.Core` reference the test assembly already has. `SCS.Runtime` holds only the Unity-facing parts (wiring real sources, UI, indicator) — it is the composition root that may reference `SCS.XREAL` (ROADMAP section 2). The gated `SCS.Runtime` → `SCS.XREAL` reference (with its `versionDefines`) is added by `foundations` `phase-3/task-05-permissions-and-lifecycle`; this block does not modify `SCS.Runtime.asmdef` (phase-4/task-06-replay-sources owns it in this phase).
+- Installation (ROADMAP convention 7): the recorder is a dev-only tool, so it is installed by a `[RuntimeInitializeOnLoadMethod]` driver (`RecorderDevDriver`, compiled only into development builds) that creates the controller, indicator and recorder once the app state is `Running`; release builds get only the stub, installed the same way under the opposite condition. No scene edits, no contributor, no `SCS.Editor` change.
+- Record mode (ROADMAP convention 13; `sensor-samples` requirement 8): sources have one consumer. Starting a recording puts the app in record mode, where the recorder is the only consumer of the frame, pose and (later) audio sources. In M0 nothing else consumes them; `captions-anchoring` `task-05-m1-pipeline-wiring` later implements the switch between record mode and pipeline mode (`RecorderController` refuses to start while another consumer holds the sources and says why).
 - Audio: `IAudioSource` exists but has no device implementation yet. `IRecorderTrack` plus its registration point `RecorderTracks.Register(Func<IRecorderTrack> factory)` (both in Core) let `audio-capture` `task-05-audio-recording-and-av-sync` register the audio track later as a thin adapter over task-04's `AudioTrack` writer, without changing the recorder's core.
 - UI: the XREAL SDK's samples use a world-space canvas targeted with the phone acting as a controller ray; decide the control surface in step 1. The glasses display is visible only to the wearer, so the indicator informs the wearer; bystanders are informed verbally under the consent protocol (limitation recorded in the KB doc).
 - Risk area (recordings and privacy): fresh-context reviewer plus cross-agent reviewer, then a re-review (AGENTS.md risk areas; ROADMAP section 7).
@@ -53,13 +55,15 @@ Golden sessions are the test data for all of M1: replayed in the Editor they mak
 
 ### In
 - `RecorderStateMachine` and `RecordingCaps` in Core (idle → consent → recording → stopping → idle; duration, size and free-storage caps), with EditMode tests
+- A public read-only `RecorderStateMachine.IsRecording` (and a `RecorderStatus` static accessor in Core) that pipeline-mode consumers read to stay mutually exclusive with record mode (ROADMAP convention 13; read by `audio-capture` `task-02-audio-source-bridge` and `captions-anchoring` `task-05-m1-pipeline-wiring`); the recorder in turn refuses to start while a pipeline consumer has claimed the sources
 - `IRecorderTrack` hook and the `RecorderTracks` registry in Core; frame and pose track adapters registered by default
 - `SessionRecorder` in Runtime (wires real sources to the writer through the state machine, begins a new session via `SessionContext`, fills the manifest: versions via `foundations`' `DeviceInfo`/`RuntimeInfo`, clock mapping summary, camera calibration from task-03 values, consent fields, `recording: true`)
 - `RecorderController` UI: start → consent confirmation ("everyone in view has agreed", participant count, and an "evaluation session: log transcript text" choice that defaults to off) → recording; stop; status (elapsed, size, drops). The consent fields and the `eval_session` choice go into `SessionContext.Begin(...)`; task-08's event log allows transcript text only when a dev build's session has consent confirmed and `eval_session` on
 - `RecordingIndicator`: head-locked marker in the glasses while recording
 - Caps: duration, size, free-storage floor; clean stop and manifest close
 - Release-build stub that logs "recorder compiled out" once
-- `tools/sessions/pull-session.sh` (lists sessions on the device, pulls one into a given local folder outside git; prints the reminder that pulls need the owner's OK)
+- `tools/sessions/pull-session.sh` (lists sessions on the device, pulls one into a given local folder outside git; `--events-only` pulls just a session's `events/` directory for event-log checks; prints the reminder that pulls need the owner's OK). This is the only pull script; the event log (task-08) uses it too
+- `RecorderDevDriver` (dev builds) and the release stub, each installed by `[RuntimeInitializeOnLoadMethod]`
 
 ### Out
 - Audio track (`audio-capture` `task-05-audio-recording-and-av-sync`)
@@ -77,9 +81,10 @@ Golden sessions are the test data for all of M1: replayed in the Editor they mak
 | `SCS-Unity-Project/Assets/SCS/Runtime/Recording/SessionRecorder.cs` | create | `#if DEVELOPMENT_BUILD \|\| UNITY_EDITOR`; wires sources, frame/pose track adapters |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Recording/RecorderController.cs` | create | UI flow |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Recording/RecordingIndicator.cs` | create | |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/RecorderReleaseStub.cs` | create | release builds only |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/RecorderReleaseStub.cs` | create | release builds only; installed by `[RuntimeInitializeOnLoadMethod]` under `#if !DEVELOPMENT_BUILD` |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Recording/RecorderDevDriver.cs` | create | `#if DEVELOPMENT_BUILD`; `[RuntimeInitializeOnLoadMethod]` driver that creates recorder, controller and indicator once the app is `Running` (ROADMAP convention 7) |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Recording/*.cs` | create | state machine and caps with fakes (Core only; no asmdef change needed) |
-| `tools/sessions/pull-session.sh` | create | refuses destinations inside the repository; default destination is the dev drive's `recordings/` given as an argument |
+| `tools/sessions/pull-session.sh` | create | refuses destinations inside the repository; destination (the dev drive's `recordings/`) given as an argument; `--events-only` pulls just `events/` (the only pull script; task-08 uses it) |
 | `docs/ai-knowledge/development/session-recording.md` | create | How to record and pull a session; privacy rules, consent, limits |
 | `docs/ai-knowledge/development/device-debugging.md` | modify | one line pointing to `pull-session.sh` |
 | `docs/ai-knowledge/README.md` | modify | index row via `check-kb-index` |
@@ -89,11 +94,13 @@ Golden sessions are the test data for all of M1: replayed in the Editor they mak
 - `SCS-Unity-Project/Assets/SCS/Sensors/Replay/*`, `Assets/SCS/Editor/Replay/*`, `Tests/PlayMode/*` — owned by phase-4/task-06-replay-sources
 - `Core/Sessions/*` (frozen), `XREAL/Runtime/Sensors/*` (merged)
 - `docs/ai-knowledge/architecture/session-format.md` — task-06 adds its replay section in this phase
+- `SCS-Unity-Project/Assets/SCS/Runtime/SCS.Runtime.asmdef`, `Assets/SCS/Editor/SCS.Editor.asmdef` — owned by phase-4/task-06-replay-sources in this phase (this block needs no asmdef change)
+- `SCS-Unity-Project/Assets/SCS/Core/Telemetry/*`, `Runtime/Telemetry/*`, `Assets/SCS/Editor/Build/Contributors/EventLogContributor.cs` — owned by phase-4/task-08-pipeline-event-log
 
 ## Implementation Steps
 
 ### Step 1: Explain the privacy rules and pick the control surface
-Restate constraint 3 as concrete behaviour: dev builds only, consent step, indicator, local storage, never committed, agents open media only with the owner's per-case permission. Choose the start/stop surface: world-space panel with the phone controller ray (SDK sample pattern), or another public XREAL input path; rejected: adb-triggered recording (agents must not be able to start recordings), automatic recording on launch.
+Restate constraint 3 as concrete behaviour: dev builds only, consent step, indicator, app-specific storage on the phone (external `Android/data/<package>/files`, readable by `adb pull`; path as recorded by task-03), never committed, agents open media only with the owner's per-case permission. Choose the start/stop surface: world-space panel with the phone controller ray (SDK sample pattern), or another public XREAL input path; rejected: adb-triggered recording (agents must not be able to start recordings), automatic recording on launch.
 
 ### Step 2: Lifecycle and caps in `SCS.Core`
 Implement `RecorderStateMachine` (idle → consent → recording → stopping → idle) and `RecordingCaps` as plain C# in `Core/Recording/`, with EditMode tests using fake tracks and a fake writer: stops at duration cap, at size cap, at low storage; consent required before recording; stop always closes the manifest.
@@ -102,10 +109,10 @@ Implement `RecorderStateMachine` (idle → consent → recording → stopping �
 Connect `XrealFrameSource` and `XrealPoseSource` through `IRecorderTrack` adapters into `BackgroundSessionWriter`; on start, begin a new session through `SessionContext`; fill the manifest (versions, clock summary, camera block, consent fields, conditions text entered by the owner or left empty). Main thread only enqueues.
 
 ### Step 4: UI and indicator
-Build the controller panel and the head-locked indicator (scene objects from code or an Editor builder script; no YAML edits). Show elapsed time, size and drops while recording.
+Build the controller panel and the head-locked indicator, created from code by `RecorderDevDriver` (no scene or YAML edits). Show elapsed time, size and drops while recording. The controller refuses to start while another consumer holds the sources (record mode, ROADMAP convention 13).
 
 ### Step 5: Release stub and exclusion check
-Add the release stub. Build a release variant with the `foundations` build script and confirm in logcat (or the build log) that the recorder is compiled out (stub line present, no recorder UI).
+Add the release stub (installed by `[RuntimeInitializeOnLoadMethod]` under `#if !DEVELOPMENT_BUILD`). Build a release variant with the `foundations` build script and confirm in logcat (or the build log) that the recorder is compiled out (stub line present, no recorder UI).
 
 ### Step 6: Device session and pull
 Dev build, deploy (owner OK). The owner records a short consenting session (themself, or synthetic content on a monitor), stops it, and pulls it with `pull-session.sh` into the dev drive's `recordings/` folder, the canonical Mac location outside the repository (owner OK). The pulled directory also contains the `events/` written by task-08 if that block has merged. Run `inspect_session.py` on it: monotonic times, rates, drops (agents may run the inspector; it outputs text only). Then replay it in the Editor with task-06's visualizer (if merged; otherwise record it as a follow-up check in `status.md`).
@@ -128,7 +135,8 @@ Dev build, deploy (owner OK). The owner records a short consenting session (them
 
 - [ ] No recorder code in release builds (stub check done)
 - [ ] Consent step required; manifest stores only a flag and a count
-- [ ] Recordings land only in app-private storage; the pull script refuses any destination inside the repository (canonical Mac location: the dev drive's `recordings/`)
+- [ ] Recordings land only in the app-specific storage on the phone; the pull script refuses any destination inside the repository (canonical Mac location: the dev drive's `recordings/`)
+- [ ] The recorder is installed only by its dev-only driver; the generated Bootstrap scene is not touched
 - [ ] Caps stop recording cleanly and the manifest closes
 - Questions you should be able to answer:
   - Why compile the recorder out instead of hiding it behind a setting?

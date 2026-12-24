@@ -41,7 +41,7 @@ The workarounds are proven only in throwaway sample apps (DEV_SETUP 8a, "An SCS 
   1. Before the runs, check `adb logcat -g` (buffer size). If it is too small to hold a run, ask the owner before `adb logcat -G <size>` (a logd setting).
   2. **Run A (Wi-Fi drop during a session)**: start SCS with Wi-Fi on. The owner turns Wi-Fi off for a fixed span chosen before the run and watches the cube and tracking in the glasses, then turns Wi-Fi back on. After adb reconnects: `adb logcat -d -v threadtime > artifacts/device/run-a.log`.
   3. **Run B (cold start without Wi-Fi)**: the owner turns Wi-Fi off, launches from Control Glasses, uses it for the agreed span, turns Wi-Fi on, and the agent dumps the log.
-  4. **Run C (airplane mode)**: same as B with airplane mode. Airplane mode does not affect the USB-Ethernet link. The owner toggles it on the phone. Toggling from the Mac (`cmd connectivity airplane-mode`) is a settings change: ask first.
+  4. **Run C (airplane mode)**: same as B with airplane mode. Expectation (not yet verified; run C checks it): airplane mode leaves the USB-Ethernet link to the glasses up, because it is a wired interface. The owner toggles it on the phone. Toggling from the Mac (`cmd connectivity airplane-mode`) is a settings change: ask first.
 - **Traffic record**: get the app UID from `dumpsys package io.github.enscrypted.scs | grep userId`. Then read `dumpsys netstats detail` before and after a session and compare bytes for that UID per interface (`eth0`/glasses vs `wlan0`). Bucket granularity is coarse, so record exactly what is shown. The expected result under D2 is traffic only on the glasses interface, but record whatever is observed, even if it differs.
 - Versions to record (DEV_SETUP section 11): fingerprint, model, glasses firmware (read on the glasses by the owner: X button > Others > Version), Control Glasses version (patched variant B), SDK 3.1.9 Preview, editor 6000.0.85f2.
 
@@ -72,6 +72,7 @@ Paths in this table are repo-relative. Short paths starting with `Assets/`, `Pac
 | File | Action | Notes |
 |------|--------|-------|
 | `tools/device/check-session.sh` | create | Reads a log file or live `logcat -d`; PASS/FAIL on: bind line before `Loader init success`, no `nr_leopard_mcu_id`/`nr_display_id` failures, lens line present; prints line numbers as evidence |
+| `docs/measurements/README.md` | create | Convention for every measurement file in the project: naming (`{topic}-{YYYY-MM-DD}.md`), and the AGENTS.md constraint-2 metadata template (device, Android build/fingerprint, glasses firmware, XREAL SDK, Control Glasses, Unity editor, app commit, model/runtime versions, conditions, sample count, median plus tail, "not measured" rule). Later plans write `docs/measurements/*.md` against it |
 | `docs/measurements/first-device-run-{YYYY-MM-DD}.md` | create | Runs A–C, traffic table, versions, conditions, sample count (constraint 2); date from `date` |
 | `docs/ai-knowledge/development/device-debugging.md` | modify | New "SCS device check list" section (re-run after any update) |
 | `DEV_SETUP.md` | modify | Section 8a / "Current verification limit": SCS APK verified, versions |
@@ -107,7 +108,7 @@ Agree the run span with the owner first and record it. Execute runs A, B and C a
 Take per-UID `netstats` snapshots around a session. Tabulate bytes per interface for the app UID. Explain what the numbers can and cannot show (bucket granularity; other processes are not included). Record the result in the measurement doc.
 
 ### Step 6: Write it down
-Measurement doc (constraint 2 metadata, conditions, sample count = number of launches and runs; no rounding up). Device check list in the KB: an ordered, copy-pasteable list (scripts + expected lines + owner checks) to re-run after any update. DEV_SETUP, RESEARCH and TODO updates.
+First write `docs/measurements/README.md` (naming and the constraint-2 metadata template every later measurement file follows; explain why a template stops numbers without context). Then the measurement doc (constraint 2 metadata, conditions, sample count = number of launches and runs; no rounding up). Device check list in the KB: an ordered, copy-pasteable list (scripts + expected lines + owner checks) to re-run after any update. DEV_SETUP, RESEARCH and TODO updates.
 
 ## Testing
 
@@ -122,6 +123,7 @@ Measurement doc (constraint 2 metadata, conditions, sample count = number of lau
 
 - [ ] `device-debugging.md`: SCS device check list; `last_updated` from `date`
 - [ ] DEV_SETUP 8a and "Current verification limit"; RESEARCH evidence row; TODO gate
+- [ ] `docs/measurements/README.md` created with the constraint-2 template before the first measurement file is written
 - [ ] `check-kb-index` (the index edit lands with task-04 if the README changes)
 
 ## Owner Review Checklist

@@ -42,7 +42,9 @@ Recorded sessions are how SCS gets tested without the glasses: speech, vision, a
 - `SessionContext` (created here, in `SCS.Core`) is the single owner of `session_id` and the session directory path. task-07 (recorder) and task-08 (event log) both consume it; neither creates its own ids.
 - Sample types and pool from task-02 (`sensor-samples` contract, frozen). Clock mapping parameters from task-03 (`ClockMapper`, measurement doc).
 - JSON in engine-free Core: `JsonUtility` is a Unity API. Plan's provisional answer: CSV for pose and indexes, a small hand-written serializer/parser for the flat manifest; Newtonsoft (`com.unity.nuget.newtonsoft-json`) only if the hand-written route proves brittle — if chosen, re-check the current version and license at execution time and record it in RESEARCH.md first (constraint 4).
-- Python tools run in `tools/eval/.venv` (numpy 2.5.5, soundfile 0.14.0 current on 2026-12-24; re-check before installing).
+- Python tools run in `tools/eval/.venv` with the `scs_eval` package installed editable by task-03 (numpy 2.5.5, soundfile 0.14.0 current on 2026-12-24; re-check before installing). Licenses first (ROADMAP convention 9): this block is the only `RESEARCH.md` owner in phase 3, so before installing soundfile (or any other new Python package) it adds a dev-only `RESEARCH.md` row with name, version, license, source, check date and GPL-3.0 note. soundfile's wheels bundle libsndfile, which is LGPL: record that, and that it is a Mac-side dev tool never shipped in the APK.
+- Device benchmark installation (ROADMAP convention 7): `SessionWriteBenchmark` runs only in a dedicated dev build variant (`SCS_SESSION_WRITE_BENCH` define added to `ScsBuild.cs` here, the way task-03 added the probe variant) and installs itself through a `[RuntimeInitializeOnLoadMethod]` driver in the same file; the generated Bootstrap scene is untouched.
+- This block is large; it has two **Split points** (ROADMAP convention 16): after Step 5 (C# core: context, manifest, tracks, writer) and after Step 6 (D5 decided). The owner may stop at either, commit on the same task branch and continue in a new session.
 - Sessions never enter git: generated synthetic sessions go to `artifacts/` (gitignored) or the dev-drive `recordings/`; EditMode tests build small sessions in a temp directory at test time (no committed binary fixtures).
 
 ## Before You Start
@@ -84,7 +86,9 @@ Recorded sessions are how SCS gets tested without the glasses: speech, vision, a
 | `SCS-Unity-Project/Assets/SCS/Core/Sessions/AudioTrack.cs` | create | format, writer and reader incl. `discontinuity` (the writer is reused by `audio-capture` `task-05-audio-recording-and-av-sync`'s recorder adapter) |
 | `SCS-Unity-Project/Assets/SCS/Core/Sessions/BackgroundSessionWriter.cs` | create | |
 | `SCS-Unity-Project/Assets/SCS/Core/Sessions/SessionReader.cs` | create | |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Diagnostics/SessionWriteBenchmark.cs` | create | dev-only D5 write-cost check, behind a define |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Diagnostics/SessionWriteBenchmark.cs` | create | dev-only D5 write-cost check, `#if DEVELOPMENT_BUILD && SCS_SESSION_WRITE_BENCH`, installed by its own `[RuntimeInitializeOnLoadMethod]` driver (ROADMAP convention 7) |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/ScsBuild.cs` | modify | add the `SCS_SESSION_WRITE_BENCH` dev build variant (only phase-3 task touching it) |
+| `RESEARCH.md` | modify | dev-only license rows for new Python packages (soundfile: bundles LGPL libsndfile), written before installing; only phase-3 owner |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Sessions/*.cs` | create | round-trip tests, synthetic builder |
 | `tools/eval/scs_eval/sessions/__init__.py` | create | session subpackage of the single Python package (created by phase-2/task-03) |
 | `tools/eval/scs_eval/sessions/labels.py` | create | the only Python `labels.csv` reader/validator |
@@ -123,22 +127,26 @@ Implement the PCM float32 little-endian payload with its index and the reader (t
 ### Step 5: `BackgroundSessionWriter`
 Bounded queue, one writer thread, buffers returned to the pool after writing, drop counters per track, `Close()` flushes and rewrites the manifest. Tests: ordering preserved, drops counted when the queue is full (use a deliberately slow fake sink), clean close, and a simulated crash (no `Close`) that the reader recovers with `closedCleanly: false`.
 
+> **Split point** (ROADMAP convention 16): the C# core (context, manifest, tracks, writer) is complete and tested here. The owner may stop, commit on the task branch and continue Step 6 in a new session.
+
 ### Step 6: Decide D5 with a measured write cost
-Explain the candidates (raw I420, Y8 full, Y8 reduced resolution and/or rate, JPEG via `ImageConversion` on a worker-friendly path if possible). Build the dev-only `SessionWriteBenchmark` that feeds synthetic frames at task-03's resolution and frame rate into the writer for an owner-set duration on the S25 and logs bytes/s, queue depth and drops. Record the results in `docs/measurements/session-write-{date}.md` (constraint-2 metadata), pick D5 with the owner, and update the contract and the roadmap decision table status via the owner (the roadmap is not edited by this block; note the decision in `status.md` and the overview Decisions table).
+Explain the candidates (raw I420, Y8 full, Y8 reduced resolution and/or rate, JPEG via `ImageConversion` on a worker-friendly path if possible). Build the dev-only `SessionWriteBenchmark` (its own build variant and `[RuntimeInitializeOnLoadMethod]` driver) that feeds synthetic frames at task-03's resolution and frame rate into the writer for an owner-set duration on the S25 and logs bytes/s, queue depth and drops. Record the results in `docs/measurements/session-write-{date}.md` (constraint-2 metadata), pick D5 with the owner, and update the contract and the roadmap decision table status via the owner (the roadmap is not edited by this block; note the decision in `status.md` and the overview Decisions table).
+
+> **Split point**: D5 is decided and recorded. The remaining steps (reader rules, labels, Python tools, freeze) can continue in a new session on the same task branch.
 
 ### Step 6b: Reader extension rules and `labels.csv`
 Make the reader skip unknown track names (with a log line) and fail loudly on a known name with an unknown format id. Implement `LabelsFile` (C#, the only C# label reader) and `scs_eval.sessions.labels` (Python, the only Python label reader) for both time bases, with validation (one speaker's intervals do not overlap; `end_ns > start_ns`; allowed `speaker` values). Tests in both languages on the same small fixture strings built in the test (no committed data files).
 
 ### Step 7: Python tools
-`make_synthetic_session.py`: generates a session directory with a known pose trajectory, frames carrying an encoded frame counter (so replay order is checkable without a model), PCM with tones/chirps at known onsets, and `ground_truth.json`. The generator also writes a matching `labels.csv` (`p1` intervals for its tones) so label consumers can be tested without real recordings. `inspect_session.py`: validates against the contract and prints a summary (duration, rates, gaps, drops, label rows per speaker). `session_tracks.py`: adds a track entry to `manifest.json` safely (validates the path exists, refuses duplicates). All have a `--selftest`. Add any new Python dependency to `tools/eval/requirements.txt` (created by task-03; current versions looked up at execution time). Generated output goes to `artifacts/`.
+`make_synthetic_session.py`: generates a session directory with a known pose trajectory, frames carrying an encoded frame counter (so replay order is checkable without a model), PCM with tones/chirps at known onsets, and `ground_truth.json`. The generator also writes a matching `labels.csv` (`p1` intervals for its tones) so label consumers can be tested without real recordings. `inspect_session.py`: validates against the contract and prints a summary (duration, rates, gaps, drops, label rows per speaker). `session_tracks.py`: adds a track entry to `manifest.json` safely (validates the path exists, refuses duplicates). All have a `--selftest`. Before adding any new Python dependency to `tools/eval/requirements.txt` (created by task-03; current versions looked up at execution time), add its dev-only `RESEARCH.md` row. Generated output goes to `artifacts/`.
 
 ### Step 8: Freeze and document
-Freeze `session-format` with `manage-contracts` (consumers in this plan listed). Write `docs/ai-knowledge/architecture/session-format.md` (layout, session directory and `SessionContext`, versioning and the track-extension rule, the `labels.csv` format and how to label a session by hand, where sessions live: phone app-private storage and the dev drive's `recordings/` as the canonical Mac location, privacy rules, tools); link it from TECHNICAL_DESIGN; run `check-kb-index`.
+Freeze `session-format` with `manage-contracts` (consumers in this plan listed). Write `docs/ai-knowledge/architecture/session-format.md` (layout, session directory and `SessionContext`, versioning and the track-extension rule, the `labels.csv` format and how to label a session by hand, where sessions live: the phone's app-specific storage (external `Android/data/<package>/files`, path recorded by task-03, readable with `adb pull`) and the dev drive's `recordings/` as the canonical Mac location, privacy rules, tools); link it from TECHNICAL_DESIGN; run `check-kb-index`.
 
 ## Testing
 
 - [ ] EditMode tests in steps 2–5 — `tools/unity/run-tests.sh EditMode`, XML parsed (total > 0, failed = 0)
-- [ ] `make_synthetic_session.py --selftest`, `inspect_session.py --selftest`, `session_tracks.py --selftest` pass, `pytest tools/eval/tests/test_sessions.py` passes; inspect validates a generated session including its `labels.csv`
+- [ ] Python checks (ROADMAP convention 15; reported as `pytest: N passed`, not a Unity rung): `tools/eval/.venv/bin/python -m pytest tools/eval/tests/test_sessions.py` passes; `make_synthetic_session.py --selftest`, `inspect_session.py --selftest`, `session_tracks.py --selftest` pass when run with `tools/eval/.venv/bin/python`; inspect validates a generated session including its `labels.csv`
 - [ ] EditMode: unknown-track skip, known-track bad-format failure, `LabelsFile` with both time bases, `SessionContext` behaviour
 - [ ] Cross-language check: the C# reader reads a Python-generated synthetic session (a manual step via a small Editor menu or test runner filter, result recorded in `status.md`). Automated EditMode tests build their own sessions in C# so they never depend on generated files
 - [ ] Rung 4 (D5 only): write benchmark ran on the S25; results recorded
@@ -150,6 +158,7 @@ Freeze `session-format` with `manage-contracts` (consumers in this plan listed).
 - [ ] `docs/ai-knowledge/architecture/session-format.md` (new); `check-kb-index`
 - [ ] `docs/measurements/session-write-{date}.md` (new)
 - [ ] TECHNICAL_DESIGN link; contract frozen
+- [ ] `RESEARCH.md` dev-only rows for new Python packages
 
 ## Owner Review Checklist
 
@@ -157,6 +166,7 @@ Freeze `session-format` with `manage-contracts` (consumers in this plan listed).
 - [ ] The main thread never touches the disk in the writer path
 - [ ] The manifest holds no personal data; consent fields are counts and flags only
 - [ ] D5 was decided from the recorded write-cost results
+- [ ] New Python packages have dev-only `RESEARCH.md` rows written before installation (soundfile's LGPL libsndfile noted)
 - Questions you should be able to answer:
   - What happens to a session if the app is killed mid-recording, and how does the reader cope?
   - Why can the JPEG option not live in `SCS.Core`?
@@ -179,6 +189,6 @@ Freeze `session-format` with `manage-contracts` (consumers in this plan listed).
 
 ## Risks, Open Questions, Decisions Needed
 
-- Storage speed of app-private external storage on the S25 is unmeasured — step 6 measures it.
+- Storage speed of the app-specific (external) storage on the S25 is unmeasured — step 6 measures it.
 - Hand-written JSON parser bugs — keep the manifest flat and test it; fall back to Newtonsoft with a license record if it grows.
 - Owner decision needed: D5 (step 6), contract open questions (step 1).

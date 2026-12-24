@@ -18,7 +18,7 @@ What may change after D6:
 
 ## Objective
 
-Define, in the engine-free `SCS.Core` assembly, everything every recognizer and every caller shares: `IStreamingRecognizer` with its input chunk and result event types; `CaptureTimeAnchors`, which converts an engine's stream sample offsets into capture time; `AudioToRecognizerPump`, which turns the `audio-capture` pipeline's 16 kHz chunks and VAD segments into recognizer input (setting `sequence` and `vad_speech`); a tiny `RecognizerRegistry` through which platform implementations register themselves; and a scripted `FakeRecognizer`. Freeze the `recognizer-events` contract so the engine bridge, the transcript model and the Editor backend (all phase 2, in parallel) build on the same pieces.
+Define, in the engine-free `SCS.Core` assembly, everything every recognizer and every caller shares: `IStreamingRecognizer` with its input chunk, result event and `RecognizerStats` types; `CaptureTimeAnchors`, which converts an engine's stream sample offsets into capture time; `AudioToRecognizerPump`, which turns the `audio-capture` pipeline's 16 kHz chunks and VAD segments into recognizer input (setting `sequence`, `stream_first_sample` and `vad_speech`); a tiny `RecognizerRegistry` through which platform implementations register themselves; and a scripted `FakeRecognizer`. Freeze the `recognizer-events` contract so the engine bridge, the transcript model and the Editor backend (all phase 2, in parallel) build on the same pieces.
 
 ## Why it matters
 
@@ -56,11 +56,11 @@ Every later stage that uses speech (transcript model, association, captions, eva
 ## Scope
 
 ### In
-- `IStreamingRecognizer`, `RecognizerInputChunk`, `RecognizerResult`, `RecognizedWord`, `EngineInfo`, `ResultKind` in `Assets/SCS/Core/Speech/`
+- `IStreamingRecognizer`, `RecognizerInputChunk`, `RecognizerResult`, `RecognizedWord`, `EngineInfo`, `ResultKind`, `RecognizerStats` in `SCS-Unity-Project/Assets/SCS/Core/Speech/`
 - `CaptureTimeAnchors` (bounded anchor table, offset → capture ns, pruning, clamping counter)
-- `AudioToRecognizerPump` (16 kHz chunks + VAD state → `RecognizerInputChunk`: copies samples into a pooled buffer, sets `vad_speech` by overlap with open/closed VAD speech regions, assigns `sequence` with a skip on discontinuity or detected sample gap, optional re-chunking to the engine's preferred chunk duration; no allocation per chunk)
+- `AudioToRecognizerPump` (16 kHz chunks + VAD state → `RecognizerInputChunk`: copies samples into a pooled buffer, sets `vad_speech` by overlap with open/closed VAD speech regions, assigns `sequence` with a skip on discontinuity or detected sample gap, assigns `stream_first_sample` as a contiguous count of every sample it has emitted (the one input index space every recognizer reports offsets in; contract rule 2), optional re-chunking to the engine's preferred chunk duration; no allocation per chunk)
 - `RecognizerRegistry` (register/create by name, e.g. `"android"`, `"editor-native"`, `"precomputed"`, `"fake"`; a handful of lines)
-- `FakeRecognizer` (scripted, deterministic, honors the contract's behaviour rules, uses `CaptureTimeAnchors`)
+- `FakeRecognizer` (scripted, deterministic, honors the contract's behaviour rules, uses `CaptureTimeAnchors`, implements `GetStats`, and can be scripted to drop a queued chunk so the drop rules can be tested without a device)
 - EditMode tests for all of the above and the contract rules
 - Freezing the contract (Open Questions resolved, consumers listed in Reviewed by)
 
@@ -74,7 +74,7 @@ Every later stage that uses speech (transcript model, association, captions, eva
 | File | Action | Notes |
 |------|--------|-------|
 | `SCS-Unity-Project/Assets/SCS/Core/Speech/IStreamingRecognizer.cs` | create | Interface per contract |
-| `SCS-Unity-Project/Assets/SCS/Core/Speech/RecognizerTypes.cs` | create | Chunk, result, word, engine info, kind |
+| `SCS-Unity-Project/Assets/SCS/Core/Speech/RecognizerTypes.cs` | create | Chunk, result, word, engine info, kind, `RecognizerStats` |
 | `SCS-Unity-Project/Assets/SCS/Core/Speech/CaptureTimeAnchors.cs` | create | Offset → capture ns per contract rule 2 |
 | `SCS-Unity-Project/Assets/SCS/Core/Speech/AudioToRecognizerPump.cs` | create | Chunks + VAD → recognizer input |
 | `SCS-Unity-Project/Assets/SCS/Core/Speech/RecognizerRegistry.cs` | create | Platform implementations register; composition root creates |
@@ -85,6 +85,8 @@ Every later stage that uses speech (transcript model, association, captions, eva
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Speech/AudioToRecognizerPumpTests.cs` | create | `sequence`, `vad_speech`, discontinuity, re-chunking, no allocation |
 | `.plans/asr-integration/contracts/recognizer-events.md` | modify | Resolve Open Questions, freeze |
 | `.meta` files for the above | created by import | Never hand-written (constraint 6) |
+
+No `.asmdef` changes: every file is in `SCS.Core` or in `SCS.Tests.EditMode`, which already references `SCS.Core` (`foundations` `phase-1/task-01-test-infrastructure`).
 
 ### Do NOT Modify
 
@@ -98,25 +100,25 @@ Every later stage that uses speech (transcript model, association, captions, eva
 Explain the contract to the owner: chunk in, result events out, capture timebase, segments and revisions, polling, anchors, pump. Show two example event sequences (happy path, dropped audio). Alternatives rejected: delta events (consumers must rebuild state, which is error-prone); callbacks per result (IL2CPP and threading constraints); timestamps in seconds as `double` (precision loss at boot-time nanosecond magnitudes; use the `timebase-replay` `long` nanoseconds); one linear stream clock (`first + sampleIndex/16000`), rejected because it drifts against `CLOCK_BOOTTIME` and breaks after a dropped chunk.
 
 ### Step 2: Types
-Write `RecognizerTypes.cs`: chunk, word, result, engine info. Show the struct layout and explain why `text` is the full hypothesis. Alternative rejected: a class hierarchy for partial/final (one type plus a kind flag is simpler to log and serialize).
+Write `RecognizerTypes.cs`: chunk (with `StreamFirstSample`), word, result, engine info, `RecognizerStats` (queued chunks, dropped chunks, behind ns, clamped offsets, gaps; all `long`/`int` counters that never decrease except the queue depth and `BehindNs`). Show the struct layout and explain why `text` is the full hypothesis and why the stats are a struct read with `out` (no allocation, safe to read every frame). Alternative rejected: a class hierarchy for partial/final (one type plus a kind flag is simpler to log and serialize).
 
 ### Step 2b: CaptureTimeAnchors
 Write the anchor table: `Add(sequence, streamFirstSample, sampleCount, firstSampleCaptureNs)` per accepted chunk, `ToCaptureNs(streamSampleOffset)` (binary search over a preallocated ring; `first + (offset - streamFirst) * 1_000_000_000 / 16000` in integer arithmetic with documented rounding), `PruneBefore(streamSampleOffset)`, and a clamp counter for offsets outside the table. Show why the result follows the measured chunk timestamps even when consecutive chunks are not exactly `n/16000` s apart. Alternative rejected: storing one start time and a drift-corrected rate (still a model of the clock; the anchors are the measurement).
 
 ### Step 3: Interface
-Write `IStreamingRecognizer` (`Start`, `Accept`, `Flush`, `Reset`, `TryDequeue(out RecognizerResult)`, `Stop`, `QueuedChunks`). Explain the non-blocking contract and why `TryDequeue` uses an `out` parameter (no allocation, no nulls for structs). Add `RecognizerRegistry` (static `Register(string name, Func<IStreamingRecognizer> factory)`, `TryCreate(string name, out IStreamingRecognizer)`; the delegate is registered once at load time, not per frame). Explain how `SCS.Android` (via `[RuntimeInitializeOnLoadMethod]`) and the Editor backend (via `[InitializeOnLoad]`) register, so the composition root never references either assembly.
+Write `IStreamingRecognizer` (`Start`, `Accept`, `Flush`, `Reset`, `TryDequeue(out RecognizerResult)`, `GetStats(out RecognizerStats)`, `Stop`). Explain the non-blocking contract and why `TryDequeue` and `GetStats` use `out` parameters (no allocation, no nulls for structs). `AsrQueueReporter` (phase-3/task-06) and the HUD feed (phase-2/task-03) read load only through `GetStats`. Add `RecognizerRegistry` (static `Register(string name, Func<IStreamingRecognizer> factory)`, `TryCreate(string name, out IStreamingRecognizer)`; the delegate is registered once at load time, not per frame). Explain how `SCS.Android` (via `[RuntimeInitializeOnLoadMethod]`) and the Editor backend (via `[InitializeOnLoad]`) register, so the composition root never references either assembly.
 
 ### Step 3b: AudioToRecognizerPump
-Write the pump: `Push(in AudioChunk chunk16k)` (the resampler's output type) and `OnVadSegment(...)`/VAD state input, `Pump(IStreamingRecognizer target)` that forwards ready chunks. It copies samples into pooled buffers, sets `vad_speech` when the chunk overlaps a speech region (open regions count), assigns `sequence` (+1 per chunk, +2 when the upstream chunk is flagged `discontinuity` or its first sample is not contiguous with the previous chunk's end beyond a documented tolerance), and optionally re-chunks to the engine's preferred duration (each output chunk takes its first-sample time from the input chunk it starts in). Show the code and point out every place an allocation could happen.
+Write the pump: `Push(in AudioChunk chunk16k)` (the resampler's output type) and `OnVadSegment(...)`/VAD state input, `Pump(IStreamingRecognizer target)` that forwards ready chunks. It copies samples into pooled buffers, sets `vad_speech` when the chunk overlaps a speech region (open regions count), assigns `sequence` (+1 per chunk, +2 when the upstream chunk is flagged `discontinuity` or its first sample is not contiguous with the previous chunk's end beyond a documented tolerance), assigns `stream_first_sample` (the running total of samples the pump has emitted; it does **not** skip on a gap, because it indexes emitted samples, not time), and optionally re-chunks to the engine's preferred duration (each output chunk takes its first-sample time from the input chunk it starts in). Show the code and point out every place an allocation could happen.
 
 ### Step 4: FakeRecognizer
-Implement the scripted fake: the script lists, for each result, the segment, kind, text and which chunk sequence triggers it. Times are derived from the chunks received, so tests exercise real time conversion. It implements gap handling (requirement 7) and reset semantics (requirement 3). Show how a test script reads.
+Implement the scripted fake: the script lists, for each result, the segment, kind, text, word offsets (in the engine's own segment-relative units, so the fake exercises the same rebasing on the segment base that real wrappers do; contract rule 2) and which chunk sequence triggers it. Times are derived from the chunks received through `CaptureTimeAnchors`, so tests exercise real time conversion. It implements gap handling (requirement 7), drop handling (requirement 8: a scripted "drop chunk N" counts it in `GetStats` and is handled as a gap), reset semantics (requirement 3) and `GetStats`. Show how a test script reads.
 
 ### Step 5: Tests
-EditMode tests: revisions strictly increase; exactly one final per segment unless reset; reset discards the segment; a sequence gap finalizes the segment; empty partial and empty final; word bounds inside the segment span. `CaptureTimeAnchors`: conversion at chunk boundaries, with chunks spaced slightly off nominal (the result must follow each chunk's own timestamp), across a gap, clamping outside the table, pruning, large boot-time values (no overflow). Pump: `sequence` increments by one, skips on a flagged discontinuity and on a detected sample gap; `vad_speech` true only for chunks overlapping a speech region; re-chunking keeps first-sample times correct; no GC allocation per `Push`/`Pump` after warm-up (use the Test Framework's allocation constraint if 1.6.0 provides it, otherwise `GC.GetAllocatedBytesForCurrentThread` deltas). Run `tools/unity/run-tests.sh EditMode` and show the parsed counts.
+EditMode tests: revisions strictly increase; exactly one final per segment unless reset; reset discards the segment; a sequence gap finalizes the segment; empty partial and empty final; word bounds inside the segment span. **Drop conformance**: feed chunks 60–62, script the fake to drop 61, then emit a word at a known segment-relative offset in chunk 62; assert the segment open before the drop was finalized, `GetStats` shows one drop and one gap, and the word's capture time equals chunk 62's anchor plus the offset (it must not be shifted by the dropped chunk's 100 ms); a further word several chunks later is also unshifted. `CaptureTimeAnchors`: conversion at chunk boundaries, with chunks spaced slightly off nominal (the result must follow each chunk's own timestamp), across a gap, clamping outside the table, pruning, large boot-time values (no overflow). Pump: `sequence` increments by one, skips on a flagged discontinuity and on a detected sample gap; `stream_first_sample` is contiguous across emitted chunks (including across a gap); `vad_speech` true only for chunks overlapping a speech region; re-chunking keeps first-sample times and stream indices correct; no GC allocation per `Push`/`Pump` after warm-up (use the Test Framework's allocation constraint if 1.6.0 provides it, otherwise `GC.GetAllocatedBytesForCurrentThread` deltas). Run `tools/unity/run-tests.sh EditMode` and show the parsed counts.
 
 ### Step 6: Freeze the contract
-Resolve the contract's Open Questions with D6's facts (word timings yes/no for the chosen engine; queue capacity rule deferred to task-03 with a recorded provisional value). List consuming tasks under Reviewed by and set status `frozen` (manage-contracts freeze rules). Show the diff.
+Resolve the contract's two remaining Open Questions with D6's facts (word timings yes/no for the chosen engine; anchor-table bound from the engine's maximum utterance length), so the Open Questions section is empty (the queue-capacity rule was settled during planning: implementation-defined, documented per producer, drops counted). List consuming tasks under Reviewed by and set status `frozen` (manage-contracts freeze rules). Show the diff.
 
 ## Testing
 
@@ -136,7 +138,8 @@ Resolve the contract's Open Questions with D6's facts (word timings yes/no for t
 
 - [ ] Does every time field use the shared capture-time representation from `timebase-replay`?
 - [ ] Does `CaptureTimeAnchors` follow each chunk's measured timestamp rather than a running sample count?
-- [ ] Does the pump make `sequence` jump only when audio is actually missing?
+- [ ] Does the pump make `sequence` jump only when audio is actually missing, while `stream_first_sample` stays contiguous?
+- [ ] After a chunk is dropped inside the recognizer, do later word times stay unshifted (drop conformance test)?
 - [ ] Is `Accept` truly non-blocking in the interface's documentation?
 - [ ] Does the fake honour every behaviour rule in the contract?
 - [ ] No `UnityEngine` reference in `SCS.Core`; no allocation in `TryDequeue`
@@ -145,13 +148,13 @@ Questions you should be able to answer:
 1. Why does a streaming recognizer revise its partial text, and why must consumers not assume each partial extends the previous one?
 2. How is a word's capture time computed from the engine's output (anchors), and where is the resampler delay accounted for (and why only there)?
 3. Why does SCS poll for results instead of receiving callbacks?
-4. What happens to a segment when audio is dropped, and which component notices first?
+4. What happens to a segment when audio is dropped, and which component notices first? Why does the pump, not the Java worker, own the input sample index?
 5. Why does `SCS.Runtime` ask a registry for a recognizer instead of referencing the Android or Editor implementation?
 
 ## Completion Criteria
 
 - [ ] Interface, types, anchors, pump, registry and fake exist in `SCS.Core` and compile in batchmode
-- [ ] EditMode tests cover contract requirements 2–7 and 10 and the pump rules, and pass (counts reported)
+- [ ] EditMode tests cover contract requirements 2–8, 10 and 11, the drop conformance case and the pump rules, and pass (counts reported)
 - [ ] Contract `recognizer-events` frozen, with consumers listed
 - [ ] Documentation / KB updates done or explicitly not needed
 - [ ] Changes committed on `task/asr-integration/phase-1/task-01-recognizer-interface` (owner OK before commit)

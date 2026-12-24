@@ -26,6 +26,8 @@ Deliver the vision half of the M1 pipeline: Eye frame preprocessing, a MediaPipe
 ### In Scope
 - YUV_I420 → downscaled RGBA conversion (the `ByteBuffer` layout MediaPipe accepts) with pooled buffers, CPU vs GPU path comparison on device
 - `ScsVision.androidlib` wrapping MediaPipe Tasks Vision Face Landmarker; C# bridge with a polled result queue; Editor stub
+- `IFaceResultSource` in `SCS.Core`: the one interface consumers read face results through, implemented live (task-02) and by the replay source (task-03)
+- Runtime installation per ROADMAP convention 7: the face detection driver through a scene contributor; dev-only probe and overlay (one host plus one layer per block) through development-build drivers
 - The `face-observations` contract shared by the device bridge, the Mac annotator and all consumers
 - Mac-side session annotation (`tools/vision/`) producing a `faces.jsonl` track (format `faces-jsonl-v1`, registered in the session manifest) per the contract
 - `vision/frame`, `vision/track` and `vision/activity` pipeline events emitted through `IEventSink` (ROADMAP section 3, convention 1)
@@ -50,15 +52,16 @@ Deliver the vision half of the M1 pipeline: Eye frame preprocessing, a MediaPipe
 
 ## Verification Strategy
 
-- Frame conversion correctness → EditMode tests on synthetic YUV colour bars and gradients (task-01)
+- Frame conversion correctness → EditMode tests on synthetic YUV colour bars and gradients (task-01, rung 2)
 - Conversion cost on device (CPU vs GPU path) → device timing log, recorded in task-01's measurement section (rung 4)
-- Landmarker bridge works end to end → device run: logcat shows results with source-frame timestamps; debug HUD face box; measurement file (task-02, rung 4)
+- Landmarker bridge works end to end → device run: logcat shows results with source-frame timestamps; dev face overlay box; measurement file (task-02, rung 4)
 - Pipeline events → EditMode tests with `MemoryEventSink` for `vision/frame` (task-02), `vision/track` (task-04), `vision/activity` (task-05)
-- `faces` session track registration → task-03 validator (manifest entry, format `faces-jsonl-v1`, integer ns) and a PlayMode test that a session without a `faces` track still replays
+- `faces` session track registration → task-03 validator (manifest entry, format `faces-jsonl-v1`, integer ns; reported as `pytest: N passed`, not a Unity rung, per ROADMAP convention 15) and a PlayMode test that a session without a `faces` track still replays (rung 3)
+- Device and replay results interchangeable → task-03's `ReplayFaceObservationSource` and task-02's driver both implement `IFaceResultSource`; task-04's tracker tests and replay test read only that interface
 - Contract parity between device and Mac → task-03 parity script on the same recorded frames, differences documented
 - Tracker correctness → EditMode synthetic trajectory tests (crossing, occlusion, jitter, birth/death) + PlayMode replay on an annotated session (task-04, rungs 2–3)
-- Visual activity separation → `tools/vision/eval_activity.py` on hand-labelled scripted clips in the canonical `labels.csv` (ROADMAP convention 3), ROC and operating point recorded (task-05, rung 3); live HUD check by the owner (rung 4–5)
-- Risk areas (camera capture, native interop, privacy, licensing) → real device passes in tasks 01–02, both reviews plus a re-review per AGENTS.md; licenses recorded in RESEARCH.md before adding MediaPipe (task-02) and the Python package (task-03) — mandatory (AGENTS.md constraint 4, ROADMAP convention 9)
+- Visual activity separation → `tools/vision/eval_activity.py` on hand-labelled scripted clips in the canonical `labels.csv` (ROADMAP convention 3), ROC (NumPy) and operating point recorded (task-05; script results reported separately, replay test rung 3); live overlay check by the owner (rung 4–5)
+- Risk areas (camera capture, native interop, privacy, licensing) → real device passes in tasks 01–02, both reviews plus a re-review per AGENTS.md; task-02 records every dependency of the plan in RESEARCH.md (MediaPipe Android, the model, the Python `mediapipe` package task-03 installs) before any is added — mandatory (AGENTS.md constraint 4, ROADMAP convention 9)
 - Fresh reviewer: pending (planning PR review)
 
 ## Task Summary
@@ -71,9 +74,9 @@ Deliver the vision half of the M1 pipeline: Eye frame preprocessing, a MediaPipe
 | task-04-face-tracker | Face tracker with stable IDs | — | task-03-session-face-annotation | task-05-visual-speech-activity |
 | task-05-visual-speech-activity | Visual speech activity per track | — | task-02-face-landmarker-bridge, task-04-face-tracker | — |
 
-Execution order: 01 → 02 → 03 → 04 → 05 (a chain). Task-03 waits for task-02 because task-02 creates the contract's C# types (`FaceObservation.cs`, `LandmarkSubset.cs`) and freezes the contract.
+Execution order: 01 → 02 → 03 → 04 → 05 (a chain). Task-03 waits for task-02 because task-02 creates the contract's C# types (`FaceObservation.cs`, `LandmarkSubset.cs`, `IFaceResultSource.cs`) and freezes the contract.
 
-File ownership: this is a flat plan, so every task is in one phase. The files that several tasks touch — `FaceDebugOverlay.cs` (02, 04, 05), `docs/ai-knowledge/architecture/vision-pipeline.md` (01–05), `RESEARCH.md` (02, 03), `tools/eval/requirements.txt` (03, 05) — are shared only along the dependency chain, so no two of those tasks can ever run in parallel (ROADMAP section 3, convention 10); each task lists them in its Conflict Avoidance Notes.
+File ownership: this is a flat plan, so every task is in one phase and no two tasks own the same file (ROADMAP section 3, convention 10, strict). Shared needs use extension points: the dev face overlay is one host owned by task-02 (`FaceDebugOverlay.cs` with the `FaceOverlayLayers` registry) plus one layer class per later block (`TrackOverlayLayer.cs` in task-04, `ActivityOverlayLayer.cs` in task-05); each block writes its own KB doc and links to the earlier ones; single owners for root files: `RESEARCH.md`, `.gitignore`, `link.xml` → task-02 (which records every dependency the plan adds), `tools/eval/requirements.txt` → task-03 (task-05 needs no new package), `TECHNICAL_DESIGN.md` → task-05 (only if behaviour differs).
 
 ## Branch Convention
 
@@ -92,17 +95,19 @@ Plan branch: `plan/vision-face-tracking`, cut from `origin/master`; holds these 
 | File/Directory | Relevance |
 |----------------|-----------|
 | `SCS-Unity-Project/Assets/SCS/Core/Vision/` | Engine-free observation types, tracker, activity (tasks 01 conversion core, 04, 05) |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/` | Main-thread pipeline component that feeds frames, drains results and emits `vision/frame` events (composition root side; `SCS.Runtime` references `SCS.Android`, never the reverse) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/` | `FaceDetectionDriver` (implements `IFaceResultSource` live; composition root side, `SCS.Runtime` references `SCS.Android`, never the reverse), dev overlay host and layers, timing probe |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/VisionSceneContributor.cs` | Installs the face detection driver in the generated Bootstrap scene (task-02; ROADMAP convention 7) |
 | `SCS-Unity-Project/Assets/SCS/Android/Vision/` | C# bridge to `ScsVision.androidlib` with Editor stub (task-02) |
 | `SCS-Unity-Project/Assets/Plugins/Android/ScsVision.androidlib/` | Java wrapper around MediaPipe Face Landmarker (task-02) |
 | `tools/vision/` | Mac annotator, validator, parity and activity evaluation scripts (tasks 03, 05) |
 | `tools/models/fetch-models.sh`, `tools/models/models.manifest.json` | Shared model-fetch tool (ROADMAP convention 6); Face Landmarker entry added by task-02, which creates the tool only if `asr-integration` has not |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Models/ModelProvisioner.cs` | Shared StreamingAssets → `persistentDataPath` model copy (same rule) |
-| `tools/eval/requirements.txt` | Shared Python requirements (convention 5); task-03 adds `mediapipe` |
+| `tools/eval/requirements.txt` | Shared Python requirements (convention 5); task-03 adds `mediapipe` (this plan's only owner) |
+| `docs/ai-knowledge/architecture/vision-pipeline.md`, `integrations/face-landmarker.md`, `development/session-face-annotation.md`, `architecture/face-tracker.md`, `architecture/visual-speech-activity.md` | One KB doc per block (tasks 01–05 in that order); later docs link to earlier ones |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/`, `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Vision/` | Tests for this plan |
 | `timebase-replay` outputs | Frame source interface, frame sample type, session format and `labels.csv`, replay sources, `IEventSink` (consumed, not modified; task-03 adds one new file to `SCS.Replay`) |
 | `docs/measurements/` | Measurement records (created on first use) |
-| `RESEARCH.md` | Stack table: license rows for MediaPipe Tasks Vision, the Face Landmarker model, the MediaPipe Python package |
+| `RESEARCH.md` | Stack table: license rows for MediaPipe Tasks Vision, the Face Landmarker model, the MediaPipe Python package — all recorded by task-02, the plan's only RESEARCH.md owner |
 
 ## Defects
 
@@ -124,7 +129,8 @@ Plan branch: `plan/vision-face-tracking`, cut from `origin/master`; holds these 
 | 2026-12-24 | MediaPipe Face Landmarker is the default face pipeline; a detection-only fallback is decision D8 (ROADMAP) | Apache-2.0 code and model, offline `.task` file, blendshapes incl. `jawOpen`; ML Kit is proprietary and sends usage metrics (RESEARCH stack table) |
 | 2026-12-24 | Editor replay uses Mac-precomputed face observations (`faces.jsonl`) rather than running a face model inside the Editor | MediaPipe has no maintained Unity Editor path for macOS arm64; precomputed tracks keep replay deterministic |
 | 2026-12-24 | Model input is RGBA, 8 bits per channel, tightly packed rows | MediaPipe's `ByteBuffer` image path accepts only RGBA, RGB and ALPHA (`AndroidPacketCreator.createImage`, source read 2026-12-24), and its RGB path pads rows to 4 bytes; RGBA removes that ambiguity (re-confirmed in task-01 for the pinned release) |
-| 2026-12-24 | Planning review: ground truth uses the canonical `labels.csv` (ROADMAP convention 3); each stage emits its own `vision/*` events through `IEventSink` (convention 1); one shared model-fetch tool (convention 6); shared files only along the dependency chain (convention 10) | Review round 1 findings |
+| 2026-12-24 | Planning review: ground truth uses the canonical `labels.csv` (ROADMAP convention 3); each stage emits its own `vision/*` events through `IEventSink` (convention 1); one shared model-fetch tool (convention 6) | Review round 1 findings |
+| 2026-12-24 | Planning review round 2: strict file ownership (overlay host + per-block layers, one KB doc per block, single owners for root files); `IFaceResultSource` in `SCS.Core` shared by live and replay results; unknown resolution = 0; ROC with NumPy (no scikit-learn); runtime installation through a scene contributor and dev-only drivers; task-02 has split points | Review round 2 findings; ROADMAP conventions 7, 10, 15, 16 |
 
 ## Risks
 
@@ -140,12 +146,12 @@ Plan branch: `plan/vision-face-tracking`, cut from `origin/master`; holds these 
 - [ ] Synthetic YUV conversion tests pass; device conversion cost for the chosen path recorded (task-01)
 - [ ] Face results on device carry their source frame's capture timestamp; throughput and latency distributions recorded under XREAL render load (task-02)
 - [ ] `face-observations` contract frozen with all consumers listed
-- [ ] Mac annotator produces a contract-valid `faces.jsonl` and `faces` manifest entry for a synthetic session and, with permission, a recorded session; parity differences documented (task-03)
+- [ ] Mac annotator produces a contract-valid `faces.jsonl` and `faces` manifest entry for a synthetic session and, with permission, a recorded session; parity differences documented; the replay source implements `IFaceResultSource` (task-03)
 - [ ] `vision/frame`, `vision/track` and `vision/activity` events emitted and tested with `MemoryEventSink` (tasks 02, 04, 05)
 - [ ] Tracker tests pass (EditMode synthetic + PlayMode replay) with ID switches and lost tracks counted (task-04)
 - [ ] Visual activity ROC and operating point recorded on hand-labelled scripted clips; unknown state exercised in tests (task-05)
 - [ ] All tests pass (`tools/unity/run-tests.sh EditMode` and `PlayMode`, results XML total > 0, failed = 0)
-- [ ] Required KB / documentation updates complete (new KB doc for the vision pipeline; RESEARCH.md license rows)
+- [ ] Required KB / documentation updates complete (one KB doc per block; RESEARCH.md license rows recorded by task-02 before any dependency was added)
 - [ ] No regressions in existing functionality
 
 ## References

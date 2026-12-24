@@ -4,11 +4,11 @@
 **Phase**: —
 **Task ID (phase-local)**: task-03
 **Task Path**: task-03-resampler
-**Depends On**: None within this plan (requires `timebase-replay` merged for `AudioChunk`)
+**Depends On**: task-01-android-audio-capture (granted sample rate sets the decimation factor; it records this task's Python packages in `RESEARCH.md` before they are installed); also requires `timebase-replay` merged for `AudioChunk`
 **Issue**: none
 **Milestone**: M1 — one speaker, quiet room ([roadmap section 1](../../ROADMAP.md#1-product-goal-and-milestones))
 **Verification rung required**: 2 (EditMode tests, results XML parsed)
-**Revisit before executing**: none. Note: if task-01 granted a sample rate other than 48 kHz, the decimation factor changes; the design method does not.
+**Revisit before executing**: none. Read task-01's granted sample rate first: if it is not 48 kHz, the decimation factor changes; the design method does not.
 
 ## Objective
 
@@ -34,12 +34,13 @@ Candidate streaming ASR engines and VADs work on 16 kHz mono (RESEARCH.md stack 
 - Field test: the two glasses channels are identical for speech (correlation 1.0000; RESEARCH.md). Downmix = average of the channels. Still compute a cheap per-chunk divergence measure (e.g. the energy of L−R relative to L+R). Log a warning through the log facade if it exceeds a threshold set in this task, so a firmware change that makes the channels differ is visible rather than assumed away.
 - `SCS.Core` has `noEngineReferences: true` (roadmap section 2, rule 4): plain C# arrays/`Span<T>`, no `UnityEngine` types.
 - Input: `AudioChunk` per `../../timebase-replay/contracts/sensor-samples.md` (first-sample BOOTTIME timestamp, rate, channels). Output: 16 kHz mono chunks with corrected first-sample timestamps (same chunk type).
-- The design-check script runs in the repo's Python venv (`tools/eval/.venv`, DEV_SETUP section 10). Dependencies go into `tools/eval/requirements.txt` (created by `timebase-replay` `phase-2/task-03-clock-domain-probe`; this task adds scipy if absent). scipy 1.18.1 and numpy 2.5.5 were current on 2026-12-24; re-check at execution and pin the then-current versions, never install globally. Record scipy's license (BSD-3-Clause) in `RESEARCH.md` only if it is new to the repo (convention 9; it is a dev-time tool, not shipped).
+- The design-check script runs in the repo's Python venv (`tools/eval/.venv`, installed editable per ROADMAP convention 5; always invoke `tools/eval/.venv/bin/python`). This task is the **only** task in this plan that edits `tools/eval/requirements.txt` (created by `timebase-replay` `phase-2/task-03-clock-domain-probe`; strict ownership, convention 10): it adds every Python package the plan needs, scipy for itself and numpy and soundfile for task-05's `av_sync`, if absent. scipy 1.18.1 and numpy 2.5.5 were current on 2026-12-24; re-check at execution and pin the then-current versions, never install globally. Their `RESEARCH.md` rows (dev-only) are written by task-01, which this task depends on (convention 9); check they exist before installing.
 - Input timestamps come from task-02's fitted `AudioTimestamp` mapping, so an input chunk's real ns-per-sample can differ slightly from 1/48 000 s. The resampler therefore derives each output chunk's first-sample time **from its own input chunk's timestamp**, never by accumulating a nominal 62 500 ns per output sample across chunks.
 - Specification (owner confirms in Step 1, as *design parameters*, not measurements): passband edge, stopband edge (≤ 8 kHz, the new Nyquist), minimum stopband attenuation, maximum passband ripple. The tests check the designed filter against them.
 
 ## Before You Start
 
+- [ ] Every task in `Depends On` is `complete` or `adapted` with review `passed` or `waived` on the plan branch (merged); read task-01's granted sample rate and check its `RESEARCH.md` rows for scipy/numpy/soundfile exist
 - [ ] `timebase-replay` merged (sample types available)
 - [ ] This task's `status.md` is not already `in-progress` or `complete` (if it is, investigate first)
 - [ ] Read the referenced docs and contracts:
@@ -74,13 +75,14 @@ Candidate streaming ASR engines and VADs work on 16 kHz mono (RESEARCH.md stack 
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Audio/FirReferenceCoefficients.cs` | create (generated) | Written by `design_fir.py` (C# 9 static array, a few KB of text); its `.meta` comes from the import (constraint 6). No file I/O in tests |
 | `tools/audio/design_fir.py` | create | Design check script |
 | `tools/audio/README.md` | create | How to run the script and regenerate the fixture |
-| `tools/eval/requirements.txt` | modify | Add scipy (and numpy if absent) at versions looked up at execution |
-| `docs/ai-knowledge/features/audio-dsp.md` | create | KB doc for the DSP front end (task-04, which depends on this task, extends it) |
+| `tools/eval/requirements.txt` | modify | Plan-level owner: scipy, plus numpy and soundfile if absent (task-05 needs them), versions looked up at execution |
+| `docs/ai-knowledge/features/audio-dsp.md` | create | KB doc for downmix and resampling; only this task edits it (task-04 writes its own doc and links here) |
 
 ### Do NOT Modify
 
 - `SCS-Unity-Project/Assets/SCS/Android/Audio/**` — tasks 01–02
-- `SCS-Unity-Project/Assets/SCS/Core/Audio/AudioChunkAssembler.cs` — task-02, if it was placed in Core
+- `SCS-Unity-Project/Assets/SCS/Core/Audio/AudioChunkAssembler.cs`, `AudioSourceRegistry.cs`, `AudioTaps.cs` — task-02
+- `RESEARCH.md` — task-01 owns it for this plan
 - Contract types from `timebase-replay`
 
 ## Implementation Steps
@@ -132,12 +134,12 @@ where `t_in(i)` is computed from the input chunk that contains sample *i*: that 
 - divergence is reported for synthetic unequal channels.
 
 ### Step 7: Wrap up
-Run all EditMode tests via `tools/unity/run-tests.sh EditMode`, and create the KB doc `docs/ai-knowledge/features/audio-dsp.md` (this task owns it; `features/audio-pipeline.md` belongs to tasks 02 and 05, so this task links to it instead of editing it).
+Run all EditMode tests via `tools/unity/run-tests.sh EditMode`, and create the KB doc `docs/ai-knowledge/features/audio-dsp.md` (this task owns it; `features/audio-pipeline.md` belongs to task-02, so this task links to it instead of editing it).
 
 ## Testing
 
 - [ ] EditMode `ResamplerTests`: coefficient match, symmetry, polyphase == direct, chunking invariance, passband/stopband/aliasing levels vs spec, impulse timing = group delay, timestamp continuity (nominal slope) and per-chunk anchoring (fitted slope), discontinuity reset, divergence detection — XML parsed, total > 0 (rung 2)
-- [ ] `tools/audio/design_fir.py` runs in the venv and prints the design response (recorded in `status.md`)
+- [ ] `tools/audio/design_fir.py` runs in the venv and prints the design response (recorded in `status.md`); Python output is reported on its own, it is not a verification rung (convention 15)
 - [ ] Test data: synthetic signals only
 - [ ] Existing tests still pass
 - [ ] `pre-commit-check` passes
@@ -181,4 +183,4 @@ Run all EditMode tests via `tools/unity/run-tests.sh EditMode`, and create the K
 
 ## Conflict Avoidance Notes
 
-- Flat plan (ROADMAP section 3, convention 10): task-04 depends on this task; it reads `SignalGenerators.cs` and extends `audio-dsp.md`. Tasks 01–02 own no file this task touches. `tools/eval/requirements.txt` is also extended by task-05, which depends on this task transitively (05 → 04 → 03).
+- Flat plan, strict ownership (ROADMAP section 3, convention 10): no other task in this plan edits the files above. Task-04 only *reads* `SignalGenerators.cs` and links to `audio-dsp.md`; `tools/eval/requirements.txt` is edited only here for this plan (it also adds what task-05 needs).

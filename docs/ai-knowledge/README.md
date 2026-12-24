@@ -42,7 +42,7 @@ Curated documentation for AI agents and developers working on this project.
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [ROADMAP](../../.plans/ROADMAP.md) | Milestones M0–M3 and the demo release, the component plans and their order, decision points, risks, learning-mode block execution (not a plan; lives beside them) | 2026-12-24 |
+| [ROADMAP](../../.plans/ROADMAP.md) | Milestones M0–M3 and the demo release, the component plans and their order, decision points, risks, learning-mode block execution (not a plan; lives beside them) | Dec 2026 |
 | [plans-system](./features/plans-system.md) | Creating or executing development plans, the `.plans/` layout, plan skills | Dec 2026 |
 | [TODO](../../TODO.md) | Milestones, hardware validation gates and acceptance checks (root doc; turn a milestone into a `.plans/` plan only when work starts) | Dec 2026 |
 

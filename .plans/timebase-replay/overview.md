@@ -9,6 +9,7 @@
 **Plan branch**: plan/timebase-replay
 **Unattended**: not checked
 **Roadmap**: [ROADMAP](../ROADMAP.md) — milestone M0 (Foundations)
+**Risk areas** (AGENTS.md; both reviews plus a re-review): timebase (task-01, task-03, task-05), native interop (task-01 P/Invoke, task-03/05 XREAL calls), camera capture (task-03, task-05), serialization (task-04, task-08), privacy and recordings (task-07, task-08)
 
 ## Outcome
 
@@ -31,8 +32,9 @@ Deliver the clock abstraction, sensor sample types and interfaces, a measured XR
 - `SessionContext` and the session directory format (`scs/{session_id}/`: manifest, pose, frames, audio track format, `events/`, optional tracks with an extension rule), the canonical `labels.csv` ground-truth format (ROADMAP convention 3), Core writer/reader with a background writer thread, synthetic-session generators, an inspect tool, a track-registration helper
 - XREAL pose and frame sources (`SCS_XREAL` gated)
 - `SCS.Replay` sources, replay clock, Editor replay visualizer
-- Dev-build-only recorder with consent confirmation, on-glasses indicator, caps, and a pull script (testable lifecycle and caps in `SCS.Core`)
-- Pipeline event log: `IEventSink` in `SCS.Core`, background JSONL writer into the session's `events/`, privacy gate, `app`/`log` events, writer cost measured on device, the `pipeline-events` contract (moved here from `m1-evaluation`)
+- Dev-build-only recorder with consent confirmation, on-glasses indicator, caps, and the single pull script `tools/sessions/pull-session.sh` (with `--events-only`) (testable lifecycle and caps in `SCS.Core`); record mode as the sources' only consumer (ROADMAP convention 13)
+- Pipeline event log: `IEventSink` in `SCS.Core` (plus `MemoryEventSink` for tests), background JSONL writer into the session's `events/`, privacy gate, `app`/`log` events, `EventLogHost` installed in every build by a scene contributor (on by default in dev builds, off in release), a dev "Mark" input for `app/marker` (ROADMAP convention 14), writer cost measured on device, the `pipeline-events` contract (moved here from `m1-evaluation`)
+- Python tooling base: the `scs_eval` package with `tools/eval/pyproject.toml` (editable install into `tools/eval/.venv`, pytest config) and `tools/eval/requirements.txt` (ROADMAP convention 5), with dev-only `RESEARCH.md` license rows written before each install (convention 9)
 
 ### Out of Scope
 - Audio capture device implementation — `audio-capture` `task-01-android-audio-capture` and `task-02-audio-source-bridge` (this plan only defines `IAudioSource`, the audio track format and writer, and the recorder's track hook)
@@ -40,10 +42,11 @@ Deliver the clock abstraction, sensor sample types and interfaces, a measured XR
 - Stage events (`audio`, `asr`, `vision`, `association`, `caption`) — each stage plan emits its own through `IEventSink` (ROADMAP convention 1); `perf` events and the full-pipeline logging overhead comparison — `m1-evaluation` `task-02-perf-thermal-capture`
 - Video compression (H.264/MediaCodec) — rejected for M0 as too heavy; revisit only if D5 storage options all fail
 - Public-space recording — decision D12 in M3; this plan's recorder is for consenting participants and synthetic scenes only
+- The switch between record mode and pipeline mode — `captions-anchoring` `task-05-m1-pipeline-wiring` (this plan only makes the recorder refuse to start while another consumer holds the sources)
 
 ## Kill Criteria
 
-- If the probe (task-03) shows XREAL frame timestamps cannot be mapped onto BOOTTIME with residuals that stay bounded over a probe session (residual spread grows with time, or unexplained jumps recur across at least two runs), stop: fall back to arrival-time stamping with a measured arrival-latency distribution, and revisit task-05 and the `captions-anchoring` assumption that the head pose can be taken at frame time.
+- If the probe (task-03) shows XREAL frame timestamps cannot be mapped onto BOOTTIME with residuals that stay bounded over a probe session (residual spread grows with time, or unexplained jumps recur across at least two runs), stop (an absolute offset that is only bounded, not proven, is expected from arrival times and is not this criterion; it is checked independently by `audio-capture` `task-05-audio-recording-and-av-sync`): fall back to arrival-time stamping with a measured arrival-latency distribution, and revisit task-05 and the `captions-anchoring` assumption that the head pose can be taken at frame time.
 - If the recorder (task-07) cannot keep up with frames plus pose at the measured capture rate — the writer queue grows without bound or frames are dropped in a recorded test session — even with the smallest frame option chosen under D5 (Y plane only at reduced resolution/rate), stop full-frame recording and decide with the owner between frame-index-only sessions plus Mac-side annotation and a different capture design.
 - If a replayed session does not reproduce the recorded sample order and timestamps exactly (PlayMode test in task-06), the format or reader is wrong: no downstream plan may build on replay until fixed.
 
@@ -51,12 +54,12 @@ Deliver the clock abstraction, sensor sample types and interfaces, a measured XR
 
 - Clock implementations are correct and monotonic → task-01 EditMode tests (`tools/unity/run-tests.sh EditMode`, XML parsed) plus a device logcat comparison of `clock_gettime(CLOCK_BOOTTIME)` and `SystemClock.elapsedRealtimeNanos()` (rung 4)
 - Ring buffer and interpolation behave at edges → task-02 EditMode tests (empty, single sample, wraparound, out-of-range, extrapolation limit, quaternion hemisphere flip)
-- Clock mapping is measured, not assumed → task-03 probe CSV + `tools/sessions/analyze_clock_probe.py` output recorded in `docs/measurements/clock-domains-{date}.md` with constraint-2 metadata; `ClockMapper` EditMode tests on synthetic offset/drift/jitter data
+- Clock mapping is measured, not assumed → task-03 probe CSV + `tools/sessions/analyze_clock_probe.py` output recorded in `docs/measurements/clock-domains-{date}.md` with constraint-2 metadata, the absolute offset reported as a bound with its uncertainty (independent check: `audio-capture` `task-05-audio-recording-and-av-sync`); `ClockMapper` EditMode tests on synthetic offset/drift/jitter data; Python checks reported as `pytest: N passed` (ROADMAP convention 15)
 - Session format round-trips → task-04 EditMode tests (write then read, byte-exact PCM, identical timestamps, manifest fields) and `tools/sessions/inspect_session.py` on a Python-generated synthetic session
 - Device sources deliver monotonic, mapped timestamps at the real rate → task-05 device run (rung 4): logged rates, monotonic counters, mapping residual stats in logcat
 - Replay preserves order and timing → task-06 PlayMode test (`tools/unity/run-tests.sh PlayMode`, rung 3) plus owner viewing the replay visualizer in the Editor
 - Recorder is dev-only, consented, indicated and loss-free at capture rate → task-07 device session (rung 4): drop counters zero or reported, indicator visible (owner, rung 5), release build logs the compiled-out stub; risk area (recordings/privacy) gets both reviews and a re-review
-- Event log is non-blocking, bounded and private → task-08 EditMode tests (schema round trip, privacy truth table, drops, rotation, session switch) plus a device run with the writer cost recorded against the owner's tolerance and a manual privacy pass on a pulled log (risk area, no waiver)
+- Event log is non-blocking, bounded, private and always installed → task-08 EditMode tests (schema round trip, privacy truth table, drops with `seq` gaps equal to `log/drop` totals, rotation, session switch), a PlayMode test of `EventLogHost` (installs the sink; release configuration stays off), plus a device run without manual setup (contributor installed the host; a marker from the dev panel present) with the writer cost recorded against the owner's tolerance and a manual privacy pass on a pulled log (risk area, no waiver)
 - Ground truth has one format → task-04 EditMode and Python selftests for `labels.csv` (both time bases, validation rules)
 - Fresh reviewer: pending (planning PR review)
 
@@ -111,7 +114,9 @@ Plan branch: `plan/timebase-replay`, cut from `origin/master` when the plan star
 | `SCS-Unity-Project/Assets/SCS/Runtime/Recording/` | Dev-build recorder (Unity-facing parts) |
 | `tools/eval/scs_eval/` | The project's single Python package, created by task-03 (`clock_probe.py`); task-04 adds `sessions/` (labels reader, track registration, session reader, synthetic generator). Later plans extend it |
 | `tools/sessions/` | Thin CLI wrappers over `scs_eval` (probe analysis, synthetic session generator, inspect tool, track helper) and the pull script |
-| `tools/eval/requirements.txt`, `tools/eval/pull-events.sh` | Python dependency list (created by task-03); event pull script (task-08) |
+| `tools/eval/requirements.txt`, `tools/eval/pyproject.toml` | Python dependency list and package/pytest configuration (created by task-03; editable install) |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/EventLogContributor.cs` | Installs `EventLogHost` in every build (task-08; ROADMAP convention 7) |
+| Dev-only drivers: `XREAL/Runtime/Diagnostics/ClockDomainProbe.cs`, `XREAL/Runtime/Sensors/XrealSensorsDevDriver.cs`, `Runtime/Diagnostics/SessionWriteBenchmark.cs`, `Runtime/Recording/RecorderDevDriver.cs`, `Runtime/Telemetry/DevMarkerInput.cs` | `[RuntimeInitializeOnLoadMethod]` installation of dev tools (ROADMAP convention 7) |
 | `docs/ai-knowledge/architecture/timebase.md`, `docs/ai-knowledge/architecture/session-format.md`, `docs/ai-knowledge/architecture/pipeline-event-log.md`, `docs/ai-knowledge/development/session-recording.md` | New KB docs |
 | `docs/measurements/clock-domains-{date}.md`, `session-write-{date}.md`, `event-log-writer-{date}.md` | Measurement records (constraint 2) |
 | `TECHNICAL_DESIGN.md` (Sensor interfaces and replay), `RESEARCH.md` (gate 3 evidence) | Root docs updated by task-03/04 |
@@ -141,13 +146,20 @@ Plan branch: `plan/timebase-replay`, cut from `origin/master` when the plan star
 | 2026-12-24 | Pipeline event log built here (task-08), moved from `m1-evaluation` | Stage plans emit as they are built (ROADMAP convention 1) |
 | 2026-12-24 | Canonical Mac location for sessions is the dev drive's `recordings/` (outside the repo); the repo-root `/recordings/` is a gitignored safety net only | Avoids ambiguity (planning review) |
 | 2026-12-24 | Sources use a pull/drain model with pooled buffers | No per-sample allocations or closures in hot paths (AGENTS.md constraint 10); no IL2CPP closure-callback issues |
+| 2026-12-24 | The probe's absolute vendor-to-BOOTTIME offset is reported as a bound with uncertainty; the A/V event test in `audio-capture` `task-05-audio-recording-and-av-sync` is the independent check | Arrival times contain an unknown minimum capture-to-poll delay (review round 2) |
+| 2026-12-24 | SCS polls Eye frames itself (`TryAcquireLatestImage` / `TryGetRGBCameraDataPlane` / `DisposeRGBCameraDataHandle`); no `XREALRGBCameraTexture` in SCS scenes; missed frames from source-timestamp gaps | The texture component disposes the handle before its event fires; "latest image" has one consumer (review round 2) |
+| 2026-12-24 | Event `seq` is assigned at the emit attempt; `revision` = transcript segment revision, plus `decision_seq` for re-emits | Gaps equal drops; one join key for decisions and shown captions (review round 2) |
+| 2026-12-24 | Single consumer per source; record mode and pipeline mode are mutually exclusive | ROADMAP convention 13 (review round 2) |
+| 2026-12-24 | M1 `pN`→track mapping rule defined in the session-format contract | One rule for `m1-evaluation` and `captions-anchoring` tests (review round 2) |
+| 2026-12-24 | One pull script (`tools/sessions/pull-session.sh`, `--events-only`) | No duplicate pull logic (review round 2) |
+| 2026-12-24 | Installation: `EventLogHost` by a scene contributor in every build; dev tools by `[RuntimeInitializeOnLoadMethod]` drivers; phase-4 `.asmdef` edits all in task-06 | ROADMAP conventions 7 and 10 (review round 2) |
 
 ## Risks
 
 - The XREAL frame timestamp is not on a usable clock — the probe runs before anything depends on it; arrival-time fallback is in the kill criteria.
 - Pose read in `Update` is a display-time *predicted* pose, not the pose at capture time — task-05 stamps poses honestly and prefers `GetHeadPoseAtTime` at frame time where the probe validates it.
 - Recording frames costs storage bandwidth, CPU and heat — D5 options, drop counters, caps; measured in task-07.
-- Recordings contain faces and voices — dev builds only, consent step, indicator, app-private storage, never committed (constraint 3); both reviews.
+- Recordings contain faces and voices — dev builds only, consent step, indicator, app-specific storage on the phone (external `Android/data/<package>/files`, readable by `adb pull`), never committed (constraint 3); both reviews.
 - Transcript text in event logs — written only for dev-build sessions with consent and `eval_session` on, enforced in the writer (task-08); both reviews.
 - Plane memory ownership bugs (use after release) — explicit ownership rules in the contract and tests for pool return.
 
@@ -160,7 +172,7 @@ Plan branch: `plan/timebase-replay`, cut from `origin/master` when the plan star
 - [ ] XREAL pose and frame sources deliver monotonic mapped timestamps on device (rung 4)
 - [ ] A recorded device session replays in the Editor through `SCS.Replay` with order and timestamps preserved (PlayMode test, rung 3)
 - [ ] Dev-build recorder works on device with consent step, indicator and caps; compiled out of release builds
-- [ ] Pipeline event log writes bounded JSONL into the session's `events/` with the privacy gate verified; writer cost recorded on device; `pipeline-events` contract frozen
+- [ ] Pipeline event log writes bounded JSONL into the session's `events/` with the privacy gate verified; installed in every build by its contributor (dev on, release off); dev marker input works; writer cost recorded on device; `pipeline-events` contract frozen
 - [ ] `labels.csv` readers (C# and Python) exist with tests; the format is documented for hand-labelling
 - [ ] All tests pass
 - [ ] Required KB / documentation updates are complete or explicitly marked not needed

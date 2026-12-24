@@ -10,7 +10,7 @@
 
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../ROADMAP.md#1-product-goal-and-milestones)
-**Verification rung required**: 2 (a pytest suite over synthetic data with the results parsed; no Unity tests involved, so pytest stands in for the EditMode rung)
+**Verification rung required**: none on the Unity ladder (Mac-side Python only). Verification is Python: `pytest: N passed, M failed` with N > 0 and M = 0, reported separately (ROADMAP convention 15)
 **Revisit before executing**: ⚠ This task depends on three results:
 - the `scs_eval` module layout and WER normalization that `asr-benchmark` `phase-1/task-01-corpus-and-metrics` actually shipped;
 - the frozen `pipeline-events` contract (`timebase-replay` `phase-4/task-08-pipeline-event-log`);
@@ -20,7 +20,8 @@ What may change:
 - module names and function signatures reused from `stats.py`, `latency.py` and `report.py`;
 - the normalization rules reused for WER;
 - whether `asr/partial` carries per-word timestamps, which affects the first-useful-text rule;
-- the exact `final` and `revision` keys on `association/decision` and `caption/shown`.
+- the exact `final`, `revision` and `decision_seq` keys on `association/decision` and `caption/shown`;
+- the exact wording of the `p1`-to-track mapping rule in the `session-format` contract.
 
 ## Objective
 
@@ -28,10 +29,11 @@ Extend `tools/eval/scs_eval/` so that pulled session event logs plus the canonic
 - WER;
 - first-useful-text latency;
 - stable-text latency;
-- placement outcomes per final segment;
+- the VAD onset bias (`audio/vad_start` vs labelled `start_ns`, on recorded sessions run in replay) and live latency measured from `audio/vad_start` in pipeline-mode sessions (ROADMAP conventions 13–14);
+- placement outcomes per final segment, in five categories;
 - caption-anchor jitter.
 
-Add an M1 report generator, built on the existing `report.py`, that writes `m1-results-{date}.md` with constraint-2 metadata filled from the session manifest. It refuses to write a report with any metadata field missing. Also add a `scs_eval` command-line entry point with an `m1-report` subcommand.
+Add an M1 report generator, built on the existing `report.py`, that writes `m1-results-{date}.md` with constraint-2 metadata filled from the session manifest. It refuses to write a report with any metadata field missing. Also extend the existing `scs_eval/__main__.py` (created by `asr-benchmark` `phase-1/task-01-corpus-and-metrics`) with an `m1-report` subcommand.
 
 ## Why it matters
 
@@ -53,13 +55,18 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
   - With small samples, percentiles are unstable, so n is always reported next to them.
   - Links: [The Tail at Scale (Dean & Barroso)](https://research.google/pubs/the-tail-at-scale/), [`numpy.percentile`](https://numpy.org/doc/stable/reference/generated/numpy.percentile.html).
 - **Classification outcomes for placement.**
-  - Each spoken segment's *final* placement is one of four outcomes:
-    - anchored to the right person;
-    - sent to the panel (abstain);
-    - anchored to the wrong person;
-    - wearer speech placed on someone else.
-  - Partials may move between the panel and an anchor before the final, so scoring uses the decision attached to the final revision of each segment.
-  - Counting the outcomes separately turns the product rule (abstaining beats misattributing) into numbers: an abstain is a soft failure, a wrong placement a hard one.
+  - Each spoken segment's *final* placement is one of five outcomes (the same categories as `captions-anchoring` `task-04-association-v1`):
+    - **correct anchor**: anchored to the track the label maps to;
+    - **wrong anchor**: anchored, but the label maps to another track or to no visible speaker;
+    - **wearer anchored**: a `wearer` interval shown anchored to a visible person (a severe class, reported separately);
+    - **correct abstain**: sent to the panel when the label is `wearer`, `offscreen` or unmappable;
+    - **missed anchor**: sent to the panel although the label maps to a visible, speaking track.
+  - Partials may move between the panel and an anchor before the final, so scoring uses the decision with `final: true` and the highest `revision` (the transcript segment revision) for each segment, with the latest `decision_seq` breaking ties.
+  - Counting the outcomes separately turns the product rule (abstaining beats misattributing) into numbers: a missed anchor is a soft failure, a wrong anchor or wearer anchor a hard one. Merging "correct abstain" with "missed anchor" would hide the soft failures.
+- **Measuring a proxy's bias.**
+  - A live session with the recorder off has no labels, so the only onset available is the pipeline's own VAD start. That is a proxy: it fires some time after (or occasionally before) the true speech onset.
+  - Measuring the proxy against ground truth (labelled `start_ns` on recorded sessions replayed through the same VAD) gives a bias *distribution*. Reporting live latency together with that distribution is honest; silently adding a median correction is not.
+  - Link: [Voice activity detection](https://en.wikipedia.org/wiki/Voice_activity_detection).
   - Link: [RESEARCH — hardware validation gates, gate 5](../../../RESEARCH.md#hardware-validation-gates).
 - **Testing analysis code with synthetic data.**
   - Build event streams and label files whose correct metrics you know by construction.
@@ -87,11 +94,13 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
   | `stats.py` | n/median/p90/p95/max with one stated percentile method |
   | `report.py` + `results_template.md` | Renders a results Markdown file with the constraint-2 metadata block |
 
-  The package has no command-line entry point yet. This task creates it.
-- **Python environment.** `tools/eval/.venv` (gitignored), Python 3.13 per DEV_SETUP section 10, with dependencies in `tools/eval/requirements.txt` (ROADMAP convention 5).
-  - jiwer 4.0.0, numpy 2.5.5 and pytest were added by earlier plans (versions checked 2026-12-24).
-  - Re-check versions at execution time.
-  - Any *new* dependency is recorded in RESEARCH.md with its license **before** it is added (convention 9, constraint 4).
+  plus `__main__.py`, the command-line entry point (`report`, `wer`, `labels-check` subcommands) created by `asr-benchmark`. This task extends it with `m1-report`; it never recreates or replaces it.
+- **Python environment.** `tools/eval/.venv` (gitignored), Python 3.13 per DEV_SETUP section 10, with `scs_eval` installed editable and dependencies in `tools/eval/requirements.txt` (ROADMAP convention 5); every command uses `tools/eval/.venv/bin/python`.
+  - jiwer 4.0.0, numpy 2.5.5 and pytest were added, with RESEARCH.md rows, by earlier plans (versions checked 2026-12-24).
+  - No new dependency is expected. In this plan `RESEARCH.md` is owned by task-03 (ROADMAP convention 10), so if one becomes necessary, set this task `blocked`; the owner records its license on the plan branch first (convention 9, constraint 4), then this task adds it to `requirements.txt`.
+- **Record mode vs pipeline mode (ROADMAP convention 13).** Recorded sessions (record mode) are replayed through the pipeline to produce events for WER, placement, jitter and the VAD onset bias. Live sessions (pipeline mode, recorder off) produce events for latency and thermals. The session manifest or event header says which kind a session is; the scripts refuse to mix kinds within one metric.
+- **M1 `p1`-to-track mapping** (per the `session-format` contract): a `p1` interval maps to the confirmed `vision/track` with the greatest capture-time overlap with that interval. Intervals with no confirmed track, or with a tie, are excluded from placement scoring and counted as "unmappable" in the report.
+- **Markers.** `app/marker` events come from the dev marker input delivered by `timebase-replay` `phase-4/task-08-pipeline-event-log`.
 - **Privacy.** Event logs and labels stay out of git (`artifacts/`, dev-drive `recordings/`). Results files in `docs/measurements/` contain metrics only, never transcript text (constraint 3). Synthetic reports go to `artifacts/`, never to `docs/measurements/`.
 - **Execution gates.** ROADMAP section 7.
 
@@ -110,26 +119,28 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
   - the rule for "first useful text";
   - the rule for "stable text";
   - the minimum n below which percentiles are flagged;
-  - the alignment-failure share for plan kill criterion 1.
+  - the alignment-failure share for plan kill criterion 1;
+  - the minimum number of labelled utterances for a VAD onset bias to be reported.
 
-  All four are written into the module docstrings, every report, and this task's `status.md` Artifacts.
+  All five are written into the module docstrings, every report, and this task's `status.md` Artifacts.
 
 ## Scope
 
 ### In
 - **Event reader:** header validation, ordering by `seq`, gap/drop accounting against `log/drop`, and ignoring unknown types and keys.
-- **`labels.csv` loader:** validates the schema from the `session-format` contract, converts corpus-relative times when the header declares them, and resolves `script_ref` to text.
-- **Segment-to-label alignment** by time overlap on the capture clock, with an inferred-offset check against `app/marker` events.
+- **`script_ref` resolution** for labels read with the existing `scs_eval.sessions.labels` (no second loader), plus M1-specific checks (every scripted line has a label).
+- **Segment-to-label alignment** by time overlap on the capture clock, with an inferred-offset check against `app/marker` events, and the M1 `p1`-to-track mapping rule.
 - **Metrics:**
   - WER, per segment and pooled;
   - first-useful-text latency;
   - stable-text latency;
-  - placement outcomes from the `final` revision of each segment's `association/decision` and `caption/shown` events (counts and rates);
+  - VAD onset bias on recorded sessions (replay) and live latency from `audio/vad_start` on pipeline-mode sessions;
+  - placement outcomes (five categories) from each segment's `association/decision` and `caption/shown` event with `final: true`, highest `revision`, latest `decision_seq` (counts and rates);
   - anchor jitter: displacement statistics of `caption/anchor` events during label intervals with `speaker_static = true`;
   - stage latencies from `emit_ns - capture_ns`.
 - **Distribution summaries** in the existing `stats.py`: n, min, median, p90, p95, max, and a "small n" flag.
 - **`report_m1.py`:** uses `report.py`'s metadata rendering and enforcement to write `m1-results-{date}.md`, with metric definitions and per-condition breakdowns.
-- **`scs_eval` command-line entry point** with an `m1-report` subcommand.
+- **`m1-report` subcommand** added to the existing `scs_eval/__main__.py`.
 - **pytest tests** with synthetic event streams and synthetic `labels.csv` files.
 
 ### Out
@@ -137,7 +148,7 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
 - `perf` event summaries beyond passing them through into the report. Task-02 may add `perf_summary.py`; see Conflict Avoidance.
 - Plotting dashboards. Text tables only, unless matplotlib is already a dependency.
 - Attribution matrices for several speakers (M2).
-- Defining a new label format.
+- Defining a new label format or a second labels loader.
 
 ## File Ownership
 
@@ -153,9 +164,8 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
 | `tools/eval/scs_eval/__main__.py` | modify | Created by `asr-benchmark` `phase-1/task-01-corpus-and-metrics`; add the `m1-report` subcommand |
 | `tools/eval/tests/test_events.py`, `test_script_refs.py`, `test_metrics_m1.py`, `test_report_m1.py` | create | Synthetic-data tests |
 | `tools/eval/tests/fixtures/m1/` | create | Small synthetic event files and `labels.csv` files (synthetic only) |
-| `tools/eval/requirements.txt` | modify (only if needed) | Add a new dependency, pinned to the version checked at execution, after recording it in RESEARCH.md |
-| `RESEARCH.md` (software stack table) | modify (only if needed) | Record any new dependency and its license before adding it |
-| `docs/ai-knowledge/development/evaluation-metrics.md` | create | KB doc: definitions, inputs, CLI, privacy rules |
+| `tools/eval/requirements.txt` | modify (only if needed) | This plan's only owner of the file. Add a new dependency, pinned to the version checked at execution, only after the owner has recorded its license in RESEARCH.md on the plan branch |
+| `docs/ai-knowledge/development/evaluation-metrics.md` | create | KB doc: definitions, inputs, CLI, privacy rules. Only this task edits it; task-02 and task-03 link to it |
 
 All paths are repo-relative. This task touches no Unity files.
 
@@ -165,7 +175,9 @@ All paths are repo-relative. This task touches no Unity files.
 - `tools/eval/scs_eval/normalize.py`, `wer.py`, `latency.py`: reuse these. Propose any change to the owner as a cross-plan change; never edit silently
 - `tools/eval/scs_eval/perf_summary.py`, `tools/eval/perfetto/**`, `docs/measurements/soak-procedure.md`: task-02
 - `.plans/timebase-replay/contracts/*`: owned by `timebase-replay`
-- `docs/measurements/README.md`: created by `asr-benchmark`; task-03 updates it if needed
+- `docs/measurements/README.md`: created by `asr-benchmark`; task-03 owns any update in this plan
+- `RESEARCH.md`: owned by task-03 in this plan (ROADMAP convention 10); a needed dependency row is recorded by the owner on the plan branch (Context)
+- `docs/ai-knowledge/development/perf-capture.md`, `docs/ai-knowledge/development/m1-acceptance-workflow.md`: task-02, task-03
 
 ## Implementation Steps
 
@@ -175,13 +187,16 @@ With the owner, write the exact definitions as module docstrings:
 - the segment alignment rule (overlap on the capture clock);
 - the first-useful-text rule;
 - the stable-text rule;
-- the four placement outcomes, scored on the final revision;
+- the five placement outcomes, scored on `final: true`, highest `revision`, latest `decision_seq`;
+- the M1 `p1`-to-track mapping rule and the "unmappable" count;
+- the VAD onset bias definition (labelled `start_ns` to the first overlapping `audio/vad_start`, from replayed recorded sessions) and the live latency definition (`audio/vad_start` to first useful text / stable text);
 - the anchor-jitter definition.
 
 Explain why each choice matters, and the alternatives rejected:
 - timing the first partial regardless of correctness rewards fast garbage;
 - timing only finals ignores what the wearer actually sees first;
-- scoring the first placement decision would punish a correct late move from the panel to an anchor.
+- scoring the first placement decision would punish a correct late move from the panel to an anchor;
+- folding a median VAD bias into live latency as a single corrected number would hide the bias's own spread.
 
 ### Step 2: Event reader
 Build `events.py`:
@@ -215,11 +230,18 @@ Show example fixtures with synthetic text (public-domain sentences). Explain two
 - Show tests where synthetic streams have known WER and known latencies.
 - Check plan kill criterion 1 on the owner's pilot session before going further.
 
+### Step 4b: VAD onset bias and live latency
+- **VAD onset bias** (recorded sessions replayed through the pipeline): for each labelled interval, the difference between the labelled `start_ns` and the first overlapping `audio/vad_start`; intervals with no overlapping VAD start are counted as "VAD missed". Report the distribution (n, median, p90, p95, max) and the miss count; below the owner-set minimum n, report "not measured".
+- **Live latency** (pipeline-mode sessions): from each `audio/vad_start` to the first useful text and to stable text of the segment it opens. Each live-latency table carries the VAD onset bias distribution beside it, with a one-line explanation that true onset-to-text latency is this figure plus the bias.
+- The report generator refuses to write live latency without a VAD bias from the same device and build metadata (or an explicit "VAD bias not measured" line chosen by the owner).
+- Show tests: constructed recorded sessions with a known bias; constructed live streams with known VAD-to-text delays; a mismatch in device metadata is refused.
+
 ### Step 5: Placement outcomes and anchor jitter
 **Placement.**
-- Join `association/decision` and `caption/shown` with the label interval's speaker, using only the event whose `final` flag is set (the last `revision`) for each segment.
-- Classify each into one of four outcomes: anchored-correct, panel/abstain, wrong placement, or wearer-speech misplacement (a `wearer` interval shown anchored to a visible person).
-- Report counts and rates.
+- For each segment, select the `association/decision` (and matching `caption/shown`) event with `final: true` and the highest `revision`; the latest `decision_seq` breaks ties (pipeline-events contract).
+- Map the overlapping label interval to a track with the M1 rule: `p1` → the confirmed track with the greatest capture-time overlap; no confirmed track or a tie → "unmappable", excluded from the outcome rates and counted.
+- Classify each segment into one of five outcomes: correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor (Concepts). These match `captions-anchoring` `task-04-association-v1`'s `PlacementOutcome` categories.
+- Report counts and rates, with wearer anchored also reported on its own line.
 - Unknown `reason` values (for example `multiple_faces`) are passed through and counted, never rejected.
 
 **Jitter.**
@@ -228,7 +250,7 @@ Show example fixtures with synthetic text (public-domain sentences). Explain two
 - Also report angles if head pose is present.
 
 Show tests for:
-- constructed outcomes, including a partial that starts in the panel and a final that is anchored;
+- each of the five outcomes constructed, including a partial that starts in the panel and a final that is anchored, a revision tie broken by `decision_seq`, and an unmappable interval (no confirmed track; a tie between two tracks);
 - constructed jitter.
 
 ### Step 6: Distributions and stage latencies
@@ -254,23 +276,25 @@ Explain why percentiles from a small n are noisy, and why we never interpolate o
 Show a generated report from synthetic fixtures, clearly labelled synthetic and written to `artifacts/`.
 
 ### Step 8: CLI and tests green
-Add `__main__.py` with the `m1-report` subcommand:
+Extend the existing `__main__.py` (from `asr-benchmark`; keep its `report`, `wer` and `labels-check` subcommands unchanged) with the `m1-report` subcommand:
 
 `--events DIR --labels CSV --manifest JSON --out PATH`
 
 `--out` defaults to `artifacts/m1-results-{date}.md`. Writing into `docs/measurements/` must be requested explicitly, and that path is refused for any input whose header has `synthetic: true` (or the fixtures marker).
 
-Run the pytest suite and show the summary (passed/failed counts).
+Run the pytest suite and show the summary (`pytest: N passed, M failed`). This is Python verification, not a Unity rung (ROADMAP convention 15).
 
 ## Testing
 
 - [ ] pytest: the reader handles rotation, truncation, unknown keys/types, and gaps vs drops (verification: metrics correct)
 - [ ] pytest: the `labels.csv` loader validates the schema and resolves `script_ref`; malformed rows are rejected with a clear message
 - [ ] pytest: WER, first-useful-text and stable-text latencies match constructed answers
-- [ ] pytest: placement outcomes are scored on the final revision; partial-to-final moves and unknown reasons are handled; anchor jitter matches constructed answers (verification: placement per final segment)
+- [ ] pytest: the five placement outcomes are scored on `final: true` / highest `revision` / latest `decision_seq`; partial-to-final moves, unmappable intervals and unknown reasons are handled; anchor jitter matches constructed answers (verification: placement per final segment)
+- [ ] pytest: the VAD onset bias matches constructed recorded sessions; live latency from `audio/vad_start` matches constructed streams; live latency is refused without a VAD bias (verification: live latency reference)
+- [ ] pytest: the existing `report`, `wer` and `labels-check` subcommands still work after adding `m1-report`
 - [ ] pytest: the report generator refuses incomplete metadata, never emits `text` content, and refuses synthetic input for `docs/measurements/` (verification: report and privacy)
 - [ ] pytest: `asr-benchmark` report output is unchanged after any `report.py` refactor
-- [ ] Run `tools/eval/.venv/bin/python -m pytest tools/eval/tests -q` and report the passed/failed counts (total > 0, failed = 0)
+- [ ] Run `tools/eval/.venv/bin/python -m pytest tools/eval/tests -q` and report `pytest: N passed, M failed` (N > 0, M = 0); no Unity rung is claimed
 - [ ] Test data is synthetic only in fixtures; real logs and labels stay in gitignored locations
 - [ ] `pre-commit-check` passes
 
@@ -280,14 +304,15 @@ Run the pytest suite and show the summary (passed/failed counts).
   - contents: definitions, `labels.csv` usage, CLI, privacy rules;
   - `last_updated` taken from `date`;
   - Context keywords: WER, latency, placement outcomes, final revision, jitter, labels.csv, m1-report.
-- [ ] A RESEARCH.md stack table entry for any new dependency
+- [ ] No RESEARCH.md edit in this task (task-03 owns it in this plan); any new dependency is recorded by the owner on the plan branch before it is added
 - [ ] Run `check-kb-index`
 
 ## Owner Review Checklist
 
 - [ ] The written definitions match what you consider "useful" and "stable" text
 - [ ] Wearer intervals are a separate category, and their misplacement counts as a hard failure
-- [ ] Placement is scored on the final revision, not the first decision
+- [ ] Placement uses the same five categories as `captions-anchoring` `task-04-association-v1`, scored on the final revision, not the first decision
+- [ ] Live latency is never shown without the VAD onset bias beside it
 - [ ] Every figure in a generated report has n next to it and a metadata table above it
 - [ ] Synthetic outputs can never land in `docs/measurements/`
 - [ ] No transcript text in generated reports
@@ -297,8 +322,9 @@ Questions you should be able to answer afterwards:
 1. Why does WER depend on normalization, and where is ours defined?
 2. What is the difference between first-useful-text and stable-text latency, and why report both?
 3. Why is p95 with n = 12 not very informative, and how does the report signal that?
-4. How does the script tell an abstain from a wrong placement, and why does it use the final revision?
+4. How does the script tell a correct abstain from a missed anchor, and why does it use the final revision?
 5. What does a gap in `seq` mean for the metrics, and how is it reported?
+6. Why is live latency measured from `audio/vad_start`, and what does the VAD onset bias add to it?
 
 ## Completion Criteria
 
@@ -318,10 +344,11 @@ Questions you should be able to answer afterwards:
 - **Risk:** labels and capture-clock times are misaligned by a constant offset (labelling done on a different timeline). Mitigation: owner-placed `app/marker` events at known script points; the script reports the inferred offset.
 - **Risk:** a `report.py` refactor changes benchmark output. Mitigation: the byte-identical test in Step 7.
 - **Open:** do partials carry per-word times (`pipeline-events` contract)? Provisional: use the segment start plus the first-partial rule.
+- **Risk:** too few labelled utterances to measure the VAD bias well. Mitigation: the owner-set minimum n; below it the report says "not measured" instead of showing live latency as onset latency.
 - **Open:** anchor-jitter units. Provisional: world metres as emitted, plus angles when head pose is in the events.
-- **Decision needed from the owner (Before You Start / Step 1):** the first-useful-text and stable-text rules, the minimum n for percentiles, and the alignment-failure share.
+- **Decision needed from the owner (Before You Start / Step 1):** the first-useful-text and stable-text rules, the minimum n for percentiles, the alignment-failure share, and the minimum labelled-utterance count for the VAD bias.
 
 ## Conflict Avoidance Notes
 
 - Task-02 may add `tools/eval/scs_eval/perf_summary.py` with its own test, and must not edit files this task owns. If task-02 runs first, this task imports its summarizer into the report rather than duplicating it.
-- Task-03 modifies `docs/ai-knowledge/development/evaluation-metrics.md` (created here) and may modify `RESEARCH.md`. It depends on this task, so they never run in parallel (ROADMAP convention 10).
+- No file in this table is owned by task-02 or task-03 (ROADMAP convention 10, strict). Task-03 links to `evaluation-metrics.md` from its own KB doc and never edits it; `RESEARCH.md` belongs to task-03.

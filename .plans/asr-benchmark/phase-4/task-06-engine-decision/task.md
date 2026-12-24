@@ -7,7 +7,7 @@
 **Depends On**: phase-3/task-05-sustained-thermal-runs
 **Issue**: none
 **Milestone**: [M1 One speaker, quiet room](../../../ROADMAP.md#1-product-goal-and-milestones)
-**Verification rung required**: 2 (pytest on the Mac: `compare.py` regenerates the comparison table from the committed result files and pulled JSONL, so every number in the report is reproducible) plus the owner's decision; no new measurements
+**Verification rung required**: none on the Unity ladder (ROADMAP convention 15). Evidence: `pytest: N passed` for `compare.py`, which regenerates the comparison table from the committed result files and pulled JSONL so every number in the report is reproducible, plus the owner's decision; no new measurements
 **Revisit before executing**: none (this task consumes the results)
 
 ## Objective
@@ -83,7 +83,7 @@ Check that RESEARCH.md's license rows match the artifacts actually fetched (name
 
 ## Testing
 
-- [ ] `tools/eval/.venv/bin/python -m pytest tools/asr-bench/tests` passes; report counts
+- [ ] `tools/eval/.venv/bin/python -m pytest tools/asr-bench/tests` passes; report `pytest: N passed, M failed`
 - [ ] The report's table is exactly `compare.py` output on the result data (re-run and diff)
 - [ ] Every number in the report and KB doc traces to a committed result file (reviewer check)
 - [ ] `check-kb-index` passes; `pre-commit-check` passes

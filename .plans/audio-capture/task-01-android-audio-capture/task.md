@@ -12,7 +12,7 @@
 
 ## Objective
 
-Build `ScsAudio.androidlib`, a small Java Android library that opens the XREAL glasses' USB microphone input with `AudioRecord`, reads it on its own thread into a ring buffer, and maps frame positions to `CLOCK_BOOTTIME` with `AudioRecord.getTimestamp(…, AudioTimestamp.TIMEBASE_BOOTTIME)`. It logs everything needed to trust the stream: device, preset, format, attached effects, routing changes, timestamps and overruns. A minimal C# start/stop hook writes stats to the log; the full C# source comes in task-02.
+Build `ScsAudio.androidlib`, a small Java Android library that opens the XREAL glasses' USB microphone input with `AudioRecord`, reads it on its own thread into a ring buffer backed by a **direct `ByteBuffer`** (so C# can later read it without per-frame allocations), and maps frame positions to `CLOCK_BOOTTIME` with `AudioRecord.getTimestamp(…, AudioTimestamp.TIMEBASE_BOOTTIME)`. It logs everything needed to trust the stream: device, preset, format, attached effects, routing changes, timestamps and overruns. A dev-only C# probe starts capture and writes the Java-side stats to the log; the C# `IAudioSource` comes in task-02, which uses this task's Java API unchanged.
 
 ## Why it matters
 
@@ -28,6 +28,8 @@ Speaker association matches *when* someone spoke (audio) against *whose* mouth m
   Links: [AudioRecord](https://developer.android.com/reference/android/media/AudioRecord) · [AudioRecord.Builder](https://developer.android.com/reference/android/media/AudioRecord.Builder) · [Android audio latency](https://source.android.com/docs/core/audio/latency)
 - **Input presets and effects.** `MediaRecorder.AudioSource` values (`MIC`, `VOICE_RECOGNITION`, `UNPROCESSED`, …) ask the platform for different processing. `UNPROCESSED` is meant to bypass processing where the device supports it (`AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED`). `VOICE_RECOGNITION` is the conventional choice for ASR. Effects such as `NoiseSuppressor` can be queried for the session.
   Links: [MediaRecorder.AudioSource](https://developer.android.com/reference/android/media/MediaRecorder.AudioSource) · [NoiseSuppressor](https://developer.android.com/reference/android/media/audiofx/NoiseSuppressor)
+- **Direct `ByteBuffer` as shared memory.** `ByteBuffer.allocateDirect` allocates memory outside the Java heap at a fixed address. Java writes floats into it; native code (and C# through `AndroidJNI.GetDirectBufferAddress`) can read that address directly, so no array is created or copied through JNI per read. The producer publishes how far it has written through a counter, so the reader knows which bytes are complete.
+  Links: [ByteBuffer.allocateDirect](https://developer.android.com/reference/java/nio/ByteBuffer) · [JNI tips (Android)](https://developer.android.com/training/articles/perf-jni)
 - **AudioTimestamp.** `getTimestamp` returns a pair: a frame position and the time that frame passed the input, on the clock you choose (`TIMEBASE_MONOTONIC` or `TIMEBASE_BOOTTIME`). Two or more pairs give a line (frames → nanoseconds), so any sample's capture time is interpolated instead of guessed from when `read()` returned. `CLOCK_BOOTTIME` equals `SystemClock.elapsedRealtimeNanos()`, the SCS timebase.
   Links: [AudioTimestamp](https://developer.android.com/reference/android/media/AudioTimestamp) · [SystemClock](https://developer.android.com/reference/android/os/SystemClock)
 
@@ -35,7 +37,9 @@ Speaker association matches *when* someone spoke (audio) against *whose* mouth m
 
 - RESEARCH.md platform evidence (2026-12-24): the glasses mic is an Android USB audio input. `XREALAudioCapture` (mic-only) records from it as 16-bit stereo; its constants (2 ch / 48 kHz / 2 bytes) describe the *requested* encoder config. Its `OnAudioData(IntPtr, uint)` fires on a native thread with **no timestamp**, and capture is started from the render thread. The two channels are identical for speech.
 - The pattern for an Android library plug-in is `SCS-Unity-Project/Assets/Plugins/Android/ScsGlassesNet.androidlib/`: own `AndroidManifest.xml` and `build.gradle`, so Unity's main manifest stays generated ([Unity: create an Android Library plug-in](https://docs.unity.com/en-us/engine/6000.0/manual/platform-specific/android/developing/plugins-for/plugin-types/aarplugins/library-plugin-create)). Package namespace: `io.github.enscrypted.scs.audio`.
-- RECORD_AUDIO uses the `foundations` `phase-3/task-05-permissions-and-lifecycle` permission API: **declare** it with a one-line addition to `XrealSettingsSetup.ManifestPermissions` (the single manifest list; call the edit out) and **register the need** with `PermissionRequirements.Register("android.permission.RECORD_AUDIO", order, reason, requiredForRunning)` (`SCS.Core`), so the gate (`IPermissionGate`, implemented by `PermissionGate` in `SCS.Android`) requests it after CAMERA and later plans never edit its state machine. The registration lives in this task's `AudioPermissionRegistration.cs` in `SCS.Android` (references `SCS.Core` only; ROADMAP section 2). Do not request the permission directly.
+- RECORD_AUDIO uses the `foundations` `phase-3/task-05-permissions-and-lifecycle` permission API: **declare** it with a one-line addition to `XrealSettingsSetup.ManifestPermissions` (the single manifest list; call the edit out) and **register the need** with `PermissionRequirements.Register("android.permission.RECORD_AUDIO", order, reason, requiredForRunning)` (`SCS.Core`), so the gate (`IPermissionGate`) requests it after CAMERA and later plans never edit its state machine. The registration lives in this task's `AudioPermissionRegistration.cs` in `SCS.Android` (references `SCS.Core` only; ROADMAP section 2), as a static `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]` method so it runs before `AppController` starts requesting permissions. It is a product requirement, so it is compiled into every build (not dev-only); it creates no component, so it needs no scene contributor (convention 7). Do not request the permission directly.
+- Assemblies: `SCS.Android` already references `SCS.Core` (`foundations` `phase-2/task-04-logging-and-session-info`), and `SCS.Runtime` references `SCS.Android`. This task adds no `.asmdef` reference.
+- **Plan-level root-doc ownership** (ROADMAP section 3, convention 10, strict: a flat plan is one phase, so each root doc has exactly one owning task): this task owns `RESEARCH.md` and `docs/ai-knowledge/development/device-debugging.md` for the whole plan. So it records, before anything is installed, every dependency the plan adds (convention 9): the Python packages task-03 and task-05 need (scipy, plus numpy and soundfile if `timebase-replay` has not already recorded them; all dev-only, never shipped; note that soundfile wheels bundle libsndfile, LGPL) as well as the D4 evidence. Task-03 depends on this task for that reason and for the granted sample rate.
 - The timebase (`ITimeSource`, BOOTTIME ns) and the `AudioChunk`/`IAudioSource` shapes come from `timebase-replay` (contract `../../timebase-replay/contracts/sensor-samples.md`). This task does not implement `IAudioSource`; task-02 does.
 - The log facade (`ScsLog`) and the `HudLines` registry (in `SCS.Core`) come from `foundations` `phase-2/task-04-logging-and-session-info`. Use the facade's tag/level rules (no audio content in logs).
 - The Android 17 network binding (`ScsGlassesNet`) and the XREAL session must keep working. Capture runs **while** the XREAL session and Eye capture run.
@@ -57,7 +61,8 @@ Speaker association matches *when* someone spoke (audio) against *whose* mouth m
 
 ### In
 - Java library: device discovery, `AudioRecord.Builder` with preferred device, preset/format negotiation with fallbacks, reader thread, ring buffer, `getTimestamp` sampling, routing listener, stats, logging (tag `SCS.Audio`)
-- A minimal C# hook (`ScsAudioProbe` in `SCS.Android`) that starts/stops capture and logs the stats every few seconds. Throwaway-simple; task-02 replaces it with the real source
+- A dev-only C# probe (`AudioCaptureProbe` in `SCS.Android`) that acquires capture and logs the Java-side stats every few seconds. It stays as a dev diagnostic; task-02 builds the real source beside it without editing it
+- The complete Java API task-02 needs: reference-counted `acquire()`/`release()`, the direct ring buffer and its counters, the timestamp mapping, stats
 - A device run proving D4
 
 ### Out
@@ -73,19 +78,20 @@ Speaker association matches *when* someone spoke (audio) against *whose* mouth m
 | `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/build.gradle` | create | Mirror ScsGlassesNet's; no extra dependencies |
 | `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/src/main/AndroidManifest.xml` | create | No permissions (RECORD_AUDIO is declared through `XrealSettingsSetup.ManifestPermissions`) |
 | `SCS-Unity-Project/Assets/SCS/XREAL/Editor/XrealSettingsSetup.cs` | modify | One-line addition of `RECORD_AUDIO` to `ManifestPermissions` (foundations' single manifest list); called out in the report |
-| `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/src/main/java/io/github/enscrypted/scs/audio/GlassesAudioCapture.java` | create | Capture + reader thread + timestamp sampling |
-| `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/src/main/java/io/github/enscrypted/scs/audio/PcmRingBuffer.java` | create | Fixed-size float ring buffer with frame counters |
-| `SCS-Unity-Project/Assets/SCS/Android/Audio/ScsAudioProbe.cs` | create | Minimal start/stop + stats logging (deleted by task-02, which depends on this task) |
-| `SCS-Unity-Project/Assets/SCS/Android/Audio/AudioPermissionRegistration.cs` | create | Calls `PermissionRequirements.Register(...)` for RECORD_AUDIO at startup (`[RuntimeInitializeOnLoadMethod]`); Editor stub path is a no-op |
+| `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/src/main/java/io/github/enscrypted/scs/audio/GlassesAudioCapture.java` | create | Singleton capture with reference-counted `acquire(int capacityFrames)`/`release()` (first acquire sets the ring capacity), reader thread, timestamp sampling, stats; the complete API task-02 uses (task-02 never edits Java) |
+| `SCS-Unity-Project/Assets/Plugins/Android/ScsAudio.androidlib/src/main/java/io/github/enscrypted/scs/audio/PcmRingBuffer.java` | create | Single-producer float ring over a direct `ByteBuffer` (native byte order) with a volatile total-frames-written counter and an overrun counter |
+| `SCS-Unity-Project/Assets/SCS/Android/Audio/AudioCaptureProbe.cs` | create | Dev-only probe (`#if DEVELOPMENT_BUILD`), installed by its own static `[RuntimeInitializeOnLoadMethod]` driver that creates a hidden host object (the `LensDimmingReset` pattern; convention 7); kept as a dev diagnostic |
+| `SCS-Unity-Project/Assets/SCS/Android/Audio/AudioPermissionRegistration.cs` | create | Calls `PermissionRequirements.Register(...)` for RECORD_AUDIO at `BeforeSceneLoad`; every build |
 | `.meta` files for the above | created by import | Never hand-written (constraint 6) |
-| `RESEARCH.md` | modify | Platform-evidence row with what this run observed (later also edited by task-02 and task-05, which depend on this task) |
-| `TECHNICAL_DESIGN.md` | modify | D4 outcome in the audio section (task-05 may add a timebase note later) |
-| `docs/ai-knowledge/development/device-debugging.md` | modify | `SCS.Audio` tag and key log lines |
+| `RESEARCH.md` | modify | Plan-level owner: D4 platform-evidence row, and dev-only rows for scipy/numpy/soundfile if absent (before task-03/05 install them) |
+| `docs/ai-knowledge/development/device-debugging.md` | modify | Plan-level owner: `SCS.Audio` tag, this task's key log lines, and a link to `docs/ai-knowledge/features/audio-pipeline.md` (task-02) for the C# source's lines |
 
 ### Do NOT Modify
 
 - `SCS-Unity-Project/Assets/Plugins/Android/ScsGlassesNet.androidlib/**` — network binding; out of scope
-- `SCS-Unity-Project/Assets/SCS/Core/**` — owned by tasks 03–04 and `timebase-replay`
+- `SCS-Unity-Project/Assets/SCS/Core/**` — owned by tasks 02–04 and `timebase-replay`
+- `TECHNICAL_DESIGN.md` — owned by task-05 for this plan (it records D4 from this task's evidence)
+- `SCS-Unity-Project/Assets/SCS/Android/Audio/` files other than the two above — task-02
 - `SCS-Unity-Project/Assets/SCS/Android/Permissions/PermissionGate.cs`, `SCS-Unity-Project/Assets/SCS/Core/Permissions/*` — `foundations` code; only call `PermissionRequirements.Register`
 - `SCS-Unity-Project/Packages/com.xreal.xr/**` — vendor, never edited
 - `ProjectSettings/*` — no settings changes expected; if one is needed, stop and ask (AGENTS.md "Things to avoid" 3)
@@ -102,7 +108,7 @@ Explain the concepts above and the D4 reasoning, both from the Context section: 
 Agree with the owner on the residual bound for kill criterion 1 and record it in `status.md`.
 
 ### Step 2: Library skeleton
-Create the `.androidlib` with `build.gradle` and its (permission-free) manifest, add `RECORD_AUDIO` to `XrealSettingsSetup.ManifestPermissions`, plus an empty `GlassesAudioCapture` with `start()`, `stop()` and `logStats()`. Show how Gradle merges the manifest, and confirm with a batchmode build plus `aapt2 dump permissions` on the APK. Explain why a library module is used instead of a custom main manifest.
+Record the plan's dev-only Python packages in `RESEARCH.md` first (scipy; numpy and soundfile if `timebase-replay` has not; version looked up live, license, source, date, dev-only; convention 9). Create the `.androidlib` with `build.gradle` and its (permission-free) manifest, add `RECORD_AUDIO` to `XrealSettingsSetup.ManifestPermissions`, plus an empty `GlassesAudioCapture` with `acquire()`, `release()` and `logStats()`. Show how Gradle merges the manifest, and confirm with a batchmode build plus `aapt2 dump permissions` on the APK. Explain why a library module is used instead of a custom main manifest.
 
 ### Step 3: Find the glasses input
 Enumerate `AudioManager.getDevices(GET_DEVICES_INPUTS)` and log each device's type, product name, id, channel counts, sample rates and encodings. Pick the glasses by type (`TYPE_USB_HEADSET`/`TYPE_USB_DEVICE`) and product name. If none is found, log a clear error and do not silently fall back to `BUILTIN_MIC`: a phone-mic result says nothing about the glasses (TECHNICAL_DESIGN, Acquisition). Register an `AudioDeviceCallback` to log hot-plug.
@@ -116,13 +122,12 @@ Build with `AudioRecord.Builder`:
 
 Then call `setPreferredDevice(glasses)` and log what was granted: `getFormat()`, `getRoutedDevice()`, `getAudioSource()`, and the session's attached effects (`NoiseSuppressor.isAvailable()` etc.). Explain each choice and its fallback.
 
-### Step 5: Reader thread and ring buffer
-Use a dedicated thread at audio priority (`Process.setThreadPriority(THREAD_PRIORITY_URGENT_AUDIO)`) that does blocking `read()` into a reused array and writes into `PcmRingBuffer`. The buffer keeps a monotonically increasing *total frames written* counter, so a consumer knows exactly which frame index each sample has. Count:
+### Step 5: Reader thread and direct ring buffer
+Use a dedicated thread at audio priority (`Process.setThreadPriority(THREAD_PRIORITY_URGENT_AUDIO)`) that does blocking `read()` into a reused array and copies the frames into `PcmRingBuffer`. The ring is a `ByteBuffer.allocateDirect(capacityFrames × channels × 4)` in native byte order, allocated once. After each write the producer advances a `volatile long totalFramesWritten`, so a consumer knows exactly which frame index each sample has and which bytes are complete. Expose `getBuffer()` (the direct buffer), `getCapacityFrames()`, `getChannels()` and `getTotalFramesWritten()`. The consumer keeps its own read position (task-02); it detects that it fell behind when `totalFramesWritten − readPosition > capacityFrames`. Count:
 - short reads;
-- consumer overruns (the ring buffer overwrote unread data);
 - `read()` errors.
 
-Explain the locking choice: a simple lock is fine at this rate; lock-free is shown as an alternative and rejected for now. Show the code.
+Explain why there is no lock: one producer, a published counter, and a consumer that re-checks the counter after copying (task-02) to detect a region overwritten mid-copy. A locked `float[]` copy-out API was rejected: every C# call would allocate a Java array copy (`AndroidJNI.FromFloatArray` returns a new managed array). Show the code.
 
 ### Step 6: Timestamp sampling
 Periodically, at a documented interval, the reader calls `getTimestamp(ts, AudioTimestamp.TIMEBASE_BOOTTIME)` and keeps the latest pairs `(framePosition, nanoTime)`. A method exposes the fitted mapping (slope = effective ns per frame, offset), with the residuals of recent pairs logged. Compare the effective rate implied by the timestamps with 48 kHz, and the timestamped time of a frame with `SystemClock.elapsedRealtimeNanos()` at `read()` return. That difference is roughly the capture latency; log its distribution summary (median, max) and label it as single-run evidence. Explain why `read()` return time is *not* the capture time.
@@ -130,11 +135,11 @@ Periodically, at a documented interval, the reader calls `getTimestamp(ts, Audio
 ### Step 7: Routing changes and lifecycle
 Use `addOnRoutingChangedListener` to log device changes. If the route leaves the glasses, mark the stream as interrupted: log and stop the stats, no silent device switch. Glasses unplug/replug produces a defined state: stopped, with a reason. Pause/resume follows the lifecycle hooks from `foundations` `phase-3/task-05-permissions-and-lifecycle`.
 
-### Step 8: Minimal C# hook and the device run
-`AudioPermissionRegistration` calls `PermissionRequirements.Register` for RECORD_AUDIO at startup, so the `foundations` lifecycle requests it in order (after CAMERA and the USB permission). `ScsAudioProbe` (Android only, Editor stub logs "skipped") starts capture once the gate reports RECORD_AUDIO granted and the XREAL session runs. It calls `logStats()` every few seconds via a coroutine, polling with no callbacks. Build, then install (ask the owner first, AGENTS.md constraint 12) and launch from Control Glasses. Run for a sustained period chosen with the owner, with Eye capture active if the `timebase-replay` frame source is available. Collect `adb logcat -s SCS.Audio SCS.NetBind Unity` as text evidence.
+### Step 8: Dev probe and the device run
+`AudioPermissionRegistration` calls `PermissionRequirements.Register` for RECORD_AUDIO at `BeforeSceneLoad`, so the `foundations` lifecycle requests it in order (after CAMERA and the USB permission). `AudioCaptureProbe` (development builds on Android only; Editor stub logs "skipped") is installed by its own `[RuntimeInitializeOnLoadMethod]` driver. It calls `acquire()` once the gate reports RECORD_AUDIO granted and the XREAL session runs, and `logStats()` every few seconds via a coroutine, polling with no callbacks. Build, then install (ask the owner first, AGENTS.md constraint 12) and launch from Control Glasses. Run for a sustained period chosen with the owner, with Eye capture active if the `timebase-replay` frame source is available. Collect `adb logcat -s SCS.Audio SCS.NetBind Unity` as text evidence.
 
 ### Step 9: Record D4
-Write the observations to RESEARCH.md (platform-evidence row with full versions) and set D4's status in TECHNICAL_DESIGN.md's audio section:
+Write the observations to RESEARCH.md (platform-evidence row with full versions); TECHNICAL_DESIGN.md is updated by task-05 from this row:
 - device;
 - granted preset and format;
 - effects;
@@ -150,7 +155,7 @@ If kill criterion 1 or 3 trips, stop and bring the options.
 
 - [ ] Batchmode import/compile clean (rung 1); `aapt2 dump permissions` lists `RECORD_AUDIO` (from `ManifestPermissions`) — record output in `status.md`
 - [ ] Device: the permission prompt for RECORD_AUDIO appears through the gate (after CAMERA/USB), and a denial leaves capture stopped with a logged reason
-- [ ] EditMode: none required for Java code. If any C# logic beyond logging appears in `ScsAudioProbe`, it gets a test; keep the probe logic-free
+- [ ] EditMode: none required for Java code. If any C# logic beyond logging appears in `AudioCaptureProbe`, it gets a test; keep the probe logic-free
 - [ ] Device (rung 4), evidence lines in `SCS.Audio`:
   - [ ] glasses device found, with its reported capabilities
   - [ ] granted preset/encoding/format/routed device
@@ -164,9 +169,8 @@ If kill criterion 1 or 3 trips, stop and bring the options.
 
 ## Documentation / KB Updates
 
-- [ ] RESEARCH.md: new platform-evidence row (versions per constraint 2)
-- [ ] TECHNICAL_DESIGN.md audio section: D4 outcome (one or two sentences)
-- [ ] KB: no new doc yet (task-02 creates `docs/ai-knowledge/features/audio-pipeline.md` once the C# side exists); add the `SCS.Audio` tag and its key lines to `docs/ai-knowledge/development/device-debugging.md` "Logs" section; run `check-kb-index`
+- [ ] RESEARCH.md: new platform-evidence row (versions per constraint 2) and the dev-only Python package rows (before installation)
+- [ ] KB: no new doc (task-02 creates `docs/ai-knowledge/features/audio-pipeline.md` and documents this Java module there); add the `SCS.Audio` tag, this task's key lines and a link to `audio-pipeline.md` to `docs/ai-knowledge/development/device-debugging.md` "Logs" section; run `check-kb-index`
 
 ## Owner Review Checklist
 
@@ -187,7 +191,7 @@ If kill criterion 1 or 3 trips, stop and bring the options.
 - [ ] Capture runs on the glasses input during an XREAL session, with the granted configuration logged
 - [ ] `getTimestamp(…, TIMEBASE_BOOTTIME)` behaviour on this input is known (works, with the residual summary within the owner's bound; or does not work, and kill criterion 1 is handled)
 - [ ] Zero unexplained overruns over the owner-chosen sustained run
-- [ ] D4 recorded in RESEARCH.md and TECHNICAL_DESIGN.md
+- [ ] D4 evidence recorded in RESEARCH.md (TECHNICAL_DESIGN.md follows in task-05)
 - [ ] Documentation / KB updates done
 - [ ] Changes committed on `task/audio-capture/task-01-android-audio-capture` with the owner's OK
 - [ ] `status.md` updated
@@ -203,9 +207,9 @@ If kill criterion 1 or 3 trips, stop and bring the options.
 - Open: does `UNPROCESSED` exist for this USB input? Provisional: probably not reported; `VOICE_RECOGNITION` is then used. Recorded either way.
 - Open: does Android 17 require anything beyond RECORD_AUDIO for USB capture? Provisional: no; log any `SecurityException` verbatim.
 - Risk: the XREAL SDK might open its own capture and conflict. Mitigation: SCS does not start `XREALAudioCapture`; check `getActiveRecordingConfigurations` for other clients.
-- Risk: a lock in the reader thread contends with the consumer. Mitigation: the consumer copies blocks out quickly (task-02); measure overruns.
+- Risk: the consumer falls more than the ring capacity behind (main-thread hitch). Mitigation: capacity sized in task-02 against the worst observed hitch; falling behind is detected and reported as a discontinuity, never hidden.
 
 ## Conflict Avoidance Notes
 
-- Flat plan (ROADMAP section 3, convention 10): the Java files and `ScsAudioProbe.cs` created here are later modified/deleted by task-02, and `RESEARCH.md`/`TECHNICAL_DESIGN.md` are later edited by task-02/task-05. All of those tasks depend (directly or transitively) on this one, so they never run in parallel with it.
-- `device-debugging.md` is also edited by other plans; merge sequentially per ROADMAP section 3 "Parallelism".
+- Flat plan, strict ownership (ROADMAP section 3, convention 10): no other task in this plan modifies any file listed above. Task-02 uses the Java API and `AudioCaptureProbe` as they are; `RESEARCH.md` and `device-debugging.md` are owned here for the whole plan; `TECHNICAL_DESIGN.md` is owned by task-05.
+- `XrealSettingsSetup.cs` (`foundations`), `RESEARCH.md` and `device-debugging.md` are also edited by other plans; merge sequentially per ROADMAP section 3 "Parallelism".

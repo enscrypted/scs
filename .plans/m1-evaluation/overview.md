@@ -31,14 +31,14 @@ Turn the pipeline event log into M1 metrics on the Mac, add device performance c
 ### In Scope
 - Extensions to `tools/eval/scs_eval/` (created by `asr-benchmark` `phase-1/task-01-corpus-and-metrics`):
   - an event reader
-  - a loader for the canonical `labels.csv` (convention 3)
-  - segment-to-label alignment
-  - metrics: WER, first-useful-text latency, stable-text latency, placement outcomes per final segment, anchor jitter
+  - `script_ref` resolution for the canonical `labels.csv` (labels themselves are read with the existing `scs_eval.sessions.labels`, convention 3)
+  - segment-to-label alignment, including the M1 `p1`-to-track mapping rule
+  - metrics: WER, first-useful-text latency, stable-text latency, live latency from `audio/vad_start` plus the VAD onset bias measured in replay (conventions 13–14), placement outcomes per final segment (five categories), anchor jitter
   - distribution summaries in the existing `stats.py`
   - an M1 report built on `report.py`
-  - a `scs_eval` command-line entry point
+  - an `m1-report` subcommand added to the existing `scs_eval/__main__.py` (created by `asr-benchmark`)
   - pytest tests
-- Device performance sampler: thermal status and headroom, battery, Unity frame timing, all emitted as `perf` events through `IEventSink`
+- Device performance sampler: thermal status and headroom, battery, Unity frame timing, all emitted as `perf` events through `IEventSink`, installed in every app build by an owned `IBootstrapSceneContributor` (convention 7)
 - Perfetto trace config and recording script (traces gitignored), plus a soak procedure document
 - The M1 protocol (`docs/measurements/m1-protocol.md`), the acceptance run, and its results document
 
@@ -47,7 +47,7 @@ Turn the pipeline event log into M1 metrics on the Mac, add device performance c
 - **Instrumenting the pipeline stages.** Each stage plan emits its own events (convention 1).
 - **M2 attribution metrics for several speakers** (wrong-person rate across 2–3 tracks). That is `m2-evaluation`, built on this code.
 - **A live metrics dashboard on device.** Metrics are computed offline on the Mac.
-- **Automated speech-onset detection as ground truth.** Onsets come from hand labels or scripted turns, per the owner's ground-truth choice of 2026-12-24.
+- **Automated speech-onset detection as ground truth.** Reference onsets come from hand labels or scripted turns, per the owner's ground-truth choice of 2026-12-24. Live pipeline-mode runs use the pipeline's own `audio/vad_start` as their onset, but only as a measured proxy: its bias against the hand labels is measured on recorded sessions in replay and stated in every report (convention 14).
 - **NPU power comparison** (`npu-acceleration`) and **hall-noise protocols** (M3: `noisy-audio`, `demo-readiness`).
 
 ## Kill Criteria
@@ -60,14 +60,15 @@ Turn the pipeline event log into M1 metrics on the Mac, add device performance c
 ## Verification Strategy
 
 <!-- Risk areas: privacy (transcripts in logs and reports), measurement honesty (constraint 2). -->
-- **Metrics are computed correctly.** A pytest suite over synthetic event streams and synthetic `labels.csv` files with known answers (task-01): `tools/eval/.venv/bin/python -m pytest tools/eval/tests -q`, with total > 0 and failed = 0.
+- **Metrics are computed correctly.** A pytest suite over synthetic event streams and synthetic `labels.csv` files with known answers (task-01): `tools/eval/.venv/bin/python -m pytest tools/eval/tests -q`, reported as `pytest: N passed, M failed` with N > 0 and M = 0. This is Python verification, reported separately from the Unity ladder (convention 15); task-01 claims no Unity rung.
 - **The report generator refuses incomplete metadata and never emits transcript text.** pytest (task-01). Synthetic reports go only to `artifacts/`.
-- **Placement is scored per final segment with the final revision.** pytest cases where a partial starts in the panel and the final is anchored, or the reverse (task-01).
-- **The thermal, battery and frame sampler works on device.** Rung-4 device run: the sampler's `perf` events appear in the pulled session's `events/`, and their values are cross-checked against `adb shell dumpsys thermalservice` and `dumpsys battery` taken at the same time (task-02). Sampler logic gets EditMode tests through `tools/unity/run-tests.sh EditMode`, with total > 0 and failed = 0.
+- **Placement is scored per final segment with the final revision, in five categories, with the M1 `p1`-to-track mapping.** pytest cases where a partial starts in the panel and the final is anchored, or the reverse; ties broken by the latest `decision_seq`; each of the five outcomes (correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor) constructed; an ambiguous `p1` mapping excluded and counted (task-01).
+- **Live latency has an honest onset reference.** pytest cases for the VAD-onset-bias measurement (`audio/vad_start` vs labelled `start_ns` on replayed recorded sessions) and for live latency computed from `audio/vad_start`; the report generator refuses to write live latency without a stated VAD bias (task-01).
+- **The thermal, battery and frame sampler is installed and works on device.** EditMode test that `PerfSamplerContributor` adds the sampler to the generated Bootstrap scene; rung-4 device run of a normal (non-probe) dev build: the sampler's `perf` events appear in the pulled session's `events/`, and their values are cross-checked against `adb shell dumpsys thermalservice` and `dumpsys battery` taken at the same time (task-02). Sampler logic (in `SCS.Core`) gets EditMode tests through `tools/unity/run-tests.sh EditMode`, with total > 0 and failed = 0.
 - **Sampler overhead is within tolerance.** The two A/B runs (kill criterion 3), recorded in `docs/measurements/` (task-02).
 - **M1 acceptance.**
   - The protocol is written with thresholds before any measurement, and its commit precedes the results commit.
-  - Latency and thermal distributions come only from live runs with the recorder off. Recorded sessions feed only the replay metrics (WER, placement).
+  - Latency and thermal distributions come only from live pipeline-mode runs (recorder off; record and pipeline mode are mutually exclusive, convention 13). Live latency is measured from `audio/vad_start` with the VAD onset bias from replay stated (convention 14). Recorded sessions feed only the replay metrics (WER, placement, jitter, VAD bias).
   - Results are computed by the task-01 scripts.
   - The owner's rung-5 judgement is recorded (task-03).
   - **Measurement-honesty risk area: the owner reviews the results file against constraint 2 before commit.**
@@ -82,7 +83,17 @@ Turn the pipeline event log into M1 metrics on the Mac, add device performance c
 | task-02-perf-thermal-capture | Performance, thermal and battery capture | — | `foundations` (merged); `timebase-replay` (merged: `IEventSink`) | task-03 |
 | task-03-m1-acceptance | M1 acceptance protocol and run | — | task-01-metrics-scripts, task-02-perf-thermal-capture; `captions-anchoring` (merged) | — |
 
-This is a flat plan with 3 tasks. Task-01 and task-02 share no files and may run in either order. The plan is cut from `master` only after `asr-benchmark` has merged (ROADMAP section 3, parallelism), so its `scs_eval` package is visible on the plan branch.
+This is a flat plan with 3 tasks, so it is one phase and no two tasks own the same file (ROADMAP convention 10, strict). Root and shared files have exactly one owner in this plan:
+
+| Shared file | Owner | Others |
+|---|---|---|
+| `RESEARCH.md` | task-03 (gate 5 progress) | task-01 and task-02 add no dependencies; if one becomes necessary, the task is set `blocked` and the owner records the license on the plan branch first (convention 9) |
+| `tools/eval/requirements.txt` | task-01 | task-02's optional `perf_summary.py` uses only numpy, already present |
+| `docs/ai-knowledge/development/device-debugging.md`, `SCS-Unity-Project/Assets/link.xml` | task-02 | — |
+| `docs/measurements/README.md`, `TODO.md`, `README.md` | task-03 | — |
+| KB docs | one per task: `evaluation-metrics.md` (task-01), `perf-capture.md` (task-02), `m1-acceptance-workflow.md` (task-03); later tasks link, never edit | — |
+
+Task-01 and task-02 share no files and may run in either order. The plan is cut from `master` only after `asr-benchmark` has merged (ROADMAP section 3, parallelism), so its `scs_eval` package is visible on the plan branch.
 
 ## Branch Convention
 
@@ -110,6 +121,7 @@ Once `timebase-replay` has merged, its code and KB docs (`docs/ai-knowledge/arch
 | `SCS-Unity-Project/Assets/SCS/Core/Telemetry/` | `IEventSink` and the event types from `timebase-replay`; task-02 adds `DeviceHealth.cs` here |
 | `SCS-Unity-Project/Assets/SCS/Core/Sessions/` | Session manifest from `timebase-replay` `phase-3/task-04-session-format`; supplies the constraint-2 metadata |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Telemetry/` | Unity-side hosting of the event writer (`timebase-replay`) and task-02's `PerfSampler` |
+| `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/PerfSamplerContributor.cs` | Installs `PerfSampler` in the generated Bootstrap scene (task-02; convention 7) |
 | `SCS-Unity-Project/Assets/SCS/Android/Telemetry/` | Thermal and battery bridge with Editor stubs (task-02) |
 | `tools/eval/perfetto/` | Trace tooling (task-02) |
 | `docs/measurements/` | Protocol and results files (tasks 02, 03); `README.md` created by `asr-benchmark` |
@@ -126,10 +138,7 @@ Once `timebase-replay` has merged, its code and KB docs (`docs/ai-knowledge/arch
 Each has a provisional answer.
 - **What counts as "first useful text"?** Provisional: an owner-set rule recorded in task-01 before any metric run, for example the first partial that contains at least one word aligned to the reference. The rule is written into every report.
 - **Which session length does the M1 protocol use?** Provisional: the owner chooses it in task-03 from observed conversational use. The soak procedure (task-02) runs at least that long.
-- **Where does reference data for live sessions come from?**
-  - Provisional: scripted speech, so the text is known, plus hand-labelled short clips in the canonical `labels.csv` (convention 3; owner's ground-truth choice, 2026-12-24).
-  - Live sessions run with the recorder off, so they get their timing reference from `app/marker` events at script markers and from the script order.
-  - Labelled intervals come from recorded sessions.
+- **Where does reference data for live sessions come from?** Resolved (ROADMAP conventions 13–14): recorded sessions carry the canonical `labels.csv` (scripted speech plus hand-labelled short clips). Live pipeline-mode sessions have no recording, so their latency uses the pipeline's own `audio/vad_start` as the onset, corrected and qualified by the VAD onset bias measured on labelled recorded sessions in replay; `app/marker` events (from `timebase-replay` `phase-4/task-08-pipeline-event-log`'s dev marker input) mark script points and segment changes.
 - **Is anchor jitter measured in world metres or in angle as seen by the wearer?** Provisional: metres as emitted, plus angle when head pose is available in the events.
 
 ## Decisions
@@ -140,6 +149,11 @@ Each has a provisional answer.
 | 2026-12-24 | Metrics computed offline on the Mac from pulled JSONL, not on device | Keeps device overhead low; the Python ecosystem (jiwer, numpy) is already in `tools/eval` |
 | 2026-12-24 | The event log moved to `timebase-replay` `phase-4/task-08-pipeline-event-log`; this plan only consumes it | Planning review: stage plans must be able to emit as they are built (ROADMAP convention 1) |
 | 2026-12-24 | Latency and thermal distributions come only from live runs with the recorder off; recorded sessions feed only replay metrics (WER, placement) | The recorder writes frames and audio, which perturbs latency and thermals (planning review) |
+| 2026-12-24 | Live latency onset = `audio/vad_start`, with the VAD onset bias measured on labelled recorded sessions in replay and stated in every report | Pipeline-mode runs have no recording and no labels (ROADMAP conventions 13–14; review round 2) |
+| 2026-12-24 | Five placement outcomes (correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor), scored on `final: true`, highest `revision`, latest `decision_seq` | Same categories as `captions-anchoring` `task-04-association-v1`; a merged "panel/abstain" bucket would hide missed anchors (review round 2) |
+| 2026-12-24 | M1 `p1`-to-track rule: `p1` maps to the confirmed track with the greatest capture-time overlap with the labelled interval; intervals with no confirmed track or a tie are excluded from placement scoring and counted | M1 has one visible speaker; the rule is per the `session-format` contract (review round 2) |
+| 2026-12-24 | Strict single ownership of every file in this flat plan; one KB doc per task | ROADMAP convention 10 (review round 2) |
+| 2026-12-24 | pytest results reported as Python verification, never as a Unity rung | ROADMAP convention 15 (review round 2) |
 
 ## Risks
 
@@ -149,12 +163,14 @@ Each has a provisional answer.
 - **`getThermalHeadroom` returns NaN or is rate limited on some devices.** The sampler records NaN as "not available" and respects the documented minimum polling interval, verified on the S25 in task-02.
 - **Labelling effort limits the sample count.** Scripted sessions make most references automatic. The protocol sets a minimum sample count and reports n with every figure.
 - **The recorder perturbs measurements.** Latency and thermal figures come only from recorder-off live runs (Decisions).
+- **VAD onset bias is itself uncertain.** The bias is a distribution measured on a limited number of labelled utterances; reports state its n, median and tail, and live latency is presented with that bias, never silently "corrected" into a single number.
+- **GPU frame time unavailable under GLES3.** `FrameTimingManager` GPU times may be absent or zero on this configuration; the sampler reports them as unavailable, never as 0.
 
 ## Success Criteria
 
-- [ ] Metrics scripts compute WER, first-useful-text and stable-text latency, placement outcomes per final segment, and anchor jitter as distributions, with passing pytest tests (task-01)
+- [ ] Metrics scripts compute WER, first-useful-text and stable-text latency, live latency from `audio/vad_start` with the measured VAD onset bias, five-category placement outcomes per final segment, and anchor jitter as distributions; `pytest: N passed, 0 failed` (task-01)
 - [ ] The report generator fills constraint-2 metadata from the manifest, refuses incomplete reports and never emits transcript text (task-01)
-- [ ] Thermal, battery and frame-timing `perf` events appear in device session logs and agree with `dumpsys` cross-checks (task-02)
+- [ ] The sampler is installed by `PerfSamplerContributor`; thermal, battery and frame-timing `perf` events appear in a normal device session's logs and agree with `dumpsys` cross-checks (task-02)
 - [ ] Sampler overhead A/B and event-logging overhead A/B recorded and within the owner's tolerances (task-02)
 - [ ] Soak procedure and Perfetto recording documented and run once (task-02)
 - [ ] M1 protocol with owner-set thresholds committed before measurement (task-03)

@@ -28,9 +28,11 @@ Captions are the product. Readable, calm text beside the right person is what ma
 ## Context
 
 - Input text comes from `TranscriptModel`/`TranscriptSegment` in `SCS-Unity-Project/Assets/SCS/Core/Speech/` (`asr-integration` `phase-2/task-04-transcript-model`): stable words never change; the tail may change; the final may only append to the stable prefix. Render stable and tail differently (for example tail dimmed or italic) so revisions do not look like the whole caption jumping (TECHNICAL_DESIGN, caption presentation).
-- Placement inputs: an anchor (world point + track id + quality flags, task-02) and a placement decision (anchored vs panel with a label, task-04). This task must not depend on task-02/04 code: define small engine-free input structs in `SCS-Unity-Project/Assets/SCS/Core/Captions/` that task-05 fills from the real anchor and association outputs.
+- Placement inputs: an anchor (point + track id + quality flags, task-02) and a placement decision (anchored vs panel with a label, task-04). This task must not depend on task-02/04 code: define the engine-free `CaptionPlacementInput` in `SCS-Unity-Project/Assets/SCS/Core/Captions/` that task-05 fills from the real anchor and association outputs. It carries the identity of what it renders, so `caption/shown` joins exactly to `association/decision`: `segment_id`, `revision` (the transcript segment revision, as defined in `timebase-replay/contracts/pipeline-events.md`), `decision_seq` (the association re-emit counter within that revision), `final`, placement kind, label, the anchor point and face size. Task-04's `AssociationDecision` carries the same `segment_id`/`revision`/`decision_seq`/`final` with the same meaning; task-05's mapping copies them and tests the copy.
+- **Anchor space.** Anchor points arrive in **XR tracking space** (task-02). `CaptionView` converts them to Unity world space through the XR Origin's transform at render time (task-05 hands the views the `XROrigin` reference); `CaptionLayoutRules` works in tracking space so it stays engine-free.
+- **Installation (ROADMAP convention 7).** The views are permanent pipeline components: task-05's `M1PipelineContributor` instantiates them. For this block's own readability check, `CaptionDemoDriver` installs itself in development builds only through a `[RuntimeInitializeOnLoadMethod]` installer and runs only while `CaptionDemoGate.Enabled` is true (engine-free flag in `SCS.Core`, created here, default true in development builds); task-05 turns it off through that API, never by editing this block's files.
 - `com.unity.ugui` 2.0.0 is already in `Packages/manifest.json`. TMP Essential Resources (and the LiberationSans font, SIL OFL) were imported and their license recorded by `foundations` `phase-2/task-04-logging-and-session-info` (ROADMAP convention 8). This task checks they are present (`SCS-Unity-Project/Assets/TextMesh Pro/` with `.meta` files) and reuses them; it does not import them again or add a second license record. If they are missing, stop and record a blocker: the foundations block owns the import.
-- Pipeline events (ROADMAP section 3, convention 1): this block builds the caption views, so it emits `caption/shown` events (`placement`, `words`, plus `final` and `revision` as defined in `timebase-replay/contracts/pipeline-events.md`; `capture_ns` = the segment's first audio sample) through the `IEventSink` interface in `SCS.Core` (`timebase-replay` `phase-4/task-08-pipeline-event-log`). Text fields follow the event log's privacy gate; the views never log text themselves.
+- Pipeline events (ROADMAP section 3, convention 1): this block builds the caption views, so it emits `caption/shown` events (`placement`, `words`, `final`, `revision` and `decision_seq` taken from the `CaptionPlacementInput` it renders, as defined in `timebase-replay/contracts/pipeline-events.md`; `segment_id` and `track_id` in the event envelope; `capture_ns` = the segment's first audio sample) through the `IEventSink` interface in `SCS.Core` (`timebase-replay` `phase-4/task-08-pipeline-event-log`). Text fields follow the event log's privacy gate; the views never log text themselves.
 - Debug HUD lines (if any) go through the `HudLines` registry in `SCS.Core` (ROADMAP convention 8).
 - The XR rig and Bootstrap scene come from `foundations` `phase-1/task-02-build-and-deploy` (`XROrigin` with a tracked camera, built only by `BootstrapSceneBuilder`). This task does not change the scene; the demo driver installs itself at runtime in dev builds. Move the XR Origin, never the tracked camera (SCS-Unity-Project/AGENTS.md).
 - Privacy: caption text is shown, not logged. No transcript text in logs above debug level (`foundations` `phase-2/task-04-logging-and-session-info` log policy).
@@ -46,7 +48,7 @@ Captions are the product. Readable, calm text beside the right person is what ma
 
 ## Scope
 
-**In:** engine-free layout rules (offset from the face, avoid the face box, distance-based sizing, line breaking limits, update-rate limits), caption view, stable panel view with labels, partial/stable styling, readable defaults as named constants, `caption/shown` event emission, a dev-build demo driver for the readability check, PlayMode tests.
+**In:** engine-free layout rules (offset from the face, avoid the face box, distance-based sizing, line breaking limits, update-rate limits), `CaptionPlacementInput` with segment identity (`segment_id`, `revision`, `decision_seq`, `final`), caption view (tracking space → XR Origin transform), stable panel view with labels, partial/stable styling, readable defaults as named constants, `caption/shown` event emission, a dev-build demo driver with its installer and gate for the readability check, PlayMode tests.
 
 **Out (also):** importing TMP Essential Resources or recording their license (done by `foundations`).
 
@@ -56,17 +58,18 @@ Captions are the product. Readable, calm text beside the right person is what ma
 
 | File | Action | Notes |
 |------|--------|-------|
-| `SCS-Unity-Project/Assets/SCS/Core/Captions/CaptionPlacementInput.cs` | create | Engine-free: anchor point, face size, head position, placement kind (anchored/panel) and label |
+| `SCS-Unity-Project/Assets/SCS/Core/Captions/CaptionPlacementInput.cs` | create | Engine-free: `segment_id`, `revision`, `decision_seq`, `final`, placement kind (anchored/panel) and label, anchor point (tracking space), face size, head position |
 | `SCS-Unity-Project/Assets/SCS/Core/Captions/CaptionLayoutRules.cs` | create | Offset beside/below the face in angles, face-box avoidance, size from visual angle, max chars per line and lines |
 | `SCS-Unity-Project/Assets/SCS/Core/Captions/CaptionDefaults.cs` | create | Named constants for every default (angles, contrast, rates) with rationale comments |
 | `SCS-Unity-Project/Assets/SCS/Core/Captions/CaptionTextComposer.cs` | create | Stable + tail → display text with style markers, last-N-lines window, no allocations per update |
-| `SCS-Unity-Project/Assets/SCS/Core/Captions/CaptionShownEmitter.cs` | create | Engine-free: maps a shown caption update (segment id, placement, word count, final, revision) to a `caption/shown` event on an injected `IEventSink`; emits once per segment revision actually displayed |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Captions/CaptionView.cs` | create | World-space TMP caption, billboard, backing plate, rate-limited updates |
+| `SCS-Unity-Project/Assets/SCS/Core/Captions/CaptionShownEmitter.cs` | create | Engine-free: maps a displayed `CaptionPlacementInput` (segment id, revision, decision_seq, final, placement, word count) to a `caption/shown` event on an injected `IEventSink`; emits once per (revision, decision_seq) actually displayed |
+| `SCS-Unity-Project/Assets/SCS/Core/Captions/CaptionDemoGate.cs` | create | Engine-free flag `Enabled` (default true in development builds) that task-05 turns off when the real pipeline runs |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Captions/CaptionView.cs` | create | World-space TMP caption placed from a tracking-space anchor through the XR Origin transform, billboard, backing plate, rate-limited updates |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Captions/StablePanelView.cs` | create | Lazy-follow panel, label ("Unknown speaker", "Off-screen"), scrolling history |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Captions/CaptionDemoDriver.cs` | create | Dev builds only: scripted text at a few distances and in the panel for the readability check |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Captions/CaptionDemoDriver.cs` | create | Dev builds only (`#if DEVELOPMENT_BUILD`): scripted text at a few distances and in the panel for the readability check; installs itself with `[RuntimeInitializeOnLoadMethod]` (ROADMAP convention 7) and runs only while `CaptionDemoGate.Enabled` |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Captions/CaptionLayoutRulesTests.cs` | create | Angles → sizes, avoidance, line limits |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Captions/CaptionTextComposerTests.cs` | create | Stable/tail composition, revisions, window |
-| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Captions/CaptionShownEmitterTests.cs` | create | Event fields, one event per displayed revision, `final` flag; uses `MemoryEventSink` (from `timebase-replay` `phase-4/task-08-pipeline-event-log`) |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Captions/CaptionShownEmitterTests.cs` | create | Event fields incl. `revision`, `decision_seq`, `final`; one event per displayed (revision, decision_seq), none for updates the rate limit skipped; uses `MemoryEventSink` (from `timebase-replay` `phase-4/task-08-pipeline-event-log`) |
 | `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Captions/CaptionViewPlayModeTests.cs` | create | Test camera: caption beside, not over, a face rect; panel lazy-follow; wrapping |
 
 ### Do NOT Modify
@@ -74,7 +77,9 @@ Captions are the product. Readable, calm text beside the right person is what ma
 - `SCS-Unity-Project/Assets/SCS/Core/Geometry/**`, `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Camera/**` — task-01
 - `SCS-Unity-Project/Assets/SCS/Core/Anchoring/**`, `SCS-Unity-Project/Assets/SCS/Runtime/Anchoring/**` — task-02
 - `SCS-Unity-Project/Assets/SCS/Core/Association/**` — task-04
-- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/M1PipelineContributor.cs`, `SCS-Unity-Project/Assets/Scenes/**` — task-05
+- `SCS-Unity-Project/Assets/SCS/Runtime/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Core/Pipeline/**`, `SCS-Unity-Project/Assets/SCS/Editor/Build/Contributors/M1PipelineContributor.cs` — task-05
+- Test assembly definitions (`SCS-Unity-Project/Assets/SCS/Tests/**/*.asmdef`) — this plan's only editor of them is task-05; the PlayMode tests here rely on the existing `SCS.Runtime` reference from `foundations` (if it is missing, record a blocker rather than editing the asmdef)
+- Generated scenes (`SCS-Unity-Project/Assets/Scenes/Generated/`) — gitignored build artifacts (ROADMAP convention 7)
 - `SCS-Unity-Project/Assets/SCS/Core/Speech/**` — `asr-integration` (read-only)
 - `SCS-Unity-Project/Assets/TextMesh Pro/**` — imported by `foundations` (read-only here)
 - `TECHNICAL_DESIGN.md` (task-05), `RESEARCH.md` (task-01) — single owners in this plan
@@ -94,10 +99,10 @@ Confirm the TMP Essential Resources imported by `foundations` are present with t
 Compose stable words + tail into display text with TMP rich-text markers for the tail style, keep a rolling window of the last lines, and apply updates at most at an owner-set rate (named constant) so the text does not flicker on every partial. Tests use scripted `TranscriptSegment` sequences (growing, revising the tail, final). Explain how it avoids garbage per update.
 
 ### Step 5: Views
-`CaptionView` (world-space TMP with a backing plate and outline, billboarded with yaw-only rotation toward the head; explain why yaw-only reads better than full facing) and `StablePanelView` (lazy-follow: stays put until its centre leaves an owner-set cone around the gaze direction, then eases back; shows a label and a short history). `CaptionDemoDriver` (dev builds only) shows sample text: built-in lorem-style or a licensed public-domain passage, never real speech. PlayMode tests with a test camera assert placement and wrapping.
+`CaptionView` (world-space TMP with a backing plate and outline, positioned from the tracking-space anchor through the XR Origin transform, billboarded with yaw-only rotation toward the head; explain why yaw-only reads better than full facing and why the space conversion happens here, at render time) and `StablePanelView` (lazy-follow: stays put until its centre leaves an owner-set cone around the gaze direction, then eases back; shows a label and a short history). `CaptionDemoDriver` (dev builds only; installs itself with `[RuntimeInitializeOnLoadMethod]` and checks `CaptionDemoGate.Enabled`) shows sample text: built-in lorem-style or a licensed public-domain passage, never real speech. PlayMode tests with a test camera assert placement and wrapping.
 
 ### Step 5b: `CaptionShownEmitter`
-The views call the engine-free emitter whenever a segment revision is actually displayed (not on every partial that the update-rate limit skipped). Show the emitter and its EditMode test with `MemoryEventSink`; explain why `final` and `revision` let evaluation score the final placement separately from interim panel display.
+The views call the engine-free emitter whenever a (revision, decision_seq) of a segment is actually displayed (not on every partial that the update-rate limit skipped). Show the emitter and its EditMode test with `MemoryEventSink`; explain how `revision`, `decision_seq` and `final` let evaluation join each shown caption to the exact association decision it rendered and score the final placement separately from interim panel display.
 
 ### Step 6: Owner readability check on device (rung 5)
 Deploy a dev build with the demo driver. The owner reads captions at a few distances and against bright and dark backgrounds, checks the panel follow behaviour while turning, and comments on size, contrast, line length and update calmness. Tune the constants together; record final values and the owner's judgement (qualitative, no invented numbers) in the KB doc and `status.md`.
@@ -107,7 +112,7 @@ Deploy a dev build with the demo driver. The owner reads captions at a few dista
 - [ ] EditMode: layout, composer and `CaptionShownEmitterTests` via `tools/unity/run-tests.sh EditMode` (XML parsed, `total > 0`, `failed = 0`)
 - [ ] PlayMode: `CaptionViewPlayModeTests` via `tools/unity/run-tests.sh PlayMode` (rung 3) → overview "Caption/panel layout rules"
 - [ ] Device: owner readability check with the demo driver (rung 5) → overview "readability"
-- [ ] Release-config build shows no demo driver (compile symbol check)
+- [ ] Release-config build shows no demo driver or installer (compile symbol check)
 - [ ] Existing tests still pass; `pre-commit-check` passes
 - Test data: synthetic or public-domain text only
 
@@ -121,7 +126,8 @@ Deploy a dev build with the demo driver. The owner reads captions at a few dista
 - [ ] Every default is a named constant with a rationale comment; none claims to be a measured requirement
 - [ ] Captions never overlap the face box in the tests
 - [ ] Stable text never visibly changes; only the tail does
-- [ ] The demo driver cannot ship in release builds
+- [ ] The demo driver cannot ship in release builds, and turning `CaptionDemoGate.Enabled` off stops it
+- [ ] `caption/shown` carries the `segment_id`, `revision` and `decision_seq` of the input it renders
 - [ ] No transcript text is written to logs
 - Questions you should be able to answer:
   - Why are caption sizes defined in degrees rather than world units or points?
@@ -152,5 +158,6 @@ Deploy a dev build with the demo driver. The owner reads captions at a few dista
 
 ## Conflict Avoidance Notes
 
-- `CaptionDemoDriver.cs` created here is later gated or retired by task-05, which depends on this task (ROADMAP convention 10). No other file is shared with tasks 01, 02 or 04, which this task does not depend on.
+- Every file in the table above is owned only by this task within the plan (ROADMAP convention 10, strict). This task shares no file with tasks 01, 02, 04 or 05.
+- Task-05 integrates through this block's public API (`CaptionPlacementInput`, the views, `CaptionShownEmitter`, `CaptionDemoGate`) and does not modify `CaptionDemoDriver.cs` or any other file here.
 - KB index rows added by `check-kb-index` are mechanical bookkeeping.

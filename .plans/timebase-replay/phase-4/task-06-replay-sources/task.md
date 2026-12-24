@@ -33,6 +33,7 @@ The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how eve
 - Synthetic sessions from `tools/sessions/make_synthetic_session.py` (with `ground_truth.json`) and C#-built test sessions from task-04's test helpers.
 - Planned layout: `Assets/SCS/Sensors/Replay/` → `SCS.Replay.asmdef` (SCS-Unity-Project/AGENTS.md).
 - The PlayMode test assembly was created by `foundations` `phase-1/task-01-test-infrastructure`; add a reference to `SCS.Replay` (a file from an earlier plan; allowed after `foundations` merged).
+- Assembly references (ROADMAP section 2): this block is the **only phase-4 task that edits `.asmdef` files** (strict file ownership, ROADMAP convention 10). It adds `SCS.Replay` to `SCS.Runtime.asmdef` (the composition root will choose device or replay sources), to `SCS.Editor.asmdef` (the replay menu), and to both test assemblies (`ReplayClockTests` in EditMode, `ReplayTests` in PlayMode). task-07 and task-08 in the same phase need no asmdef change.
 - Later plans add replay sources for their optional tracks in this assembly (for example `vision-face-tracking` `task-03-session-face-annotation` adds a face-observation replay source). `ReplaySession` therefore exposes the manifest's track list and skips unknown tracks per the contract's extension rule, so adding a track never requires changing the three core sources.
 
 ## Before You Start
@@ -64,14 +65,17 @@ The Editor has no Eye camera, glasses microphone or real 6DoF. Replay is how eve
 | `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayPoseSource.cs` | create | |
 | `SCS-Unity-Project/Assets/SCS/Sensors/Replay/ReplayVisualizer.cs` | create | MonoBehaviour |
 | `SCS-Unity-Project/Assets/SCS/Editor/Replay/ReplayMenu.cs` | create | Editor menu; scene objects created by script, not YAML edits |
-| `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef` | modify | reference `SCS.Replay` if the menu needs it |
+| `SCS-Unity-Project/Assets/SCS/Editor/SCS.Editor.asmdef` | modify | reference `SCS.Replay` (replay menu) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/SCS.Runtime.asmdef` | modify | reference `SCS.Replay` (composition root selects device or replay sources; ROADMAP section 2) |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/SCS.Tests.EditMode.asmdef` | modify | reference `SCS.Replay` (for `ReplayClockTests`) |
 | `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Replay/ReplayTests.cs` | create | |
-| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/*.asmdef` | modify | reference `SCS.Replay` |
+| `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/SCS.Tests.PlayMode.asmdef` | modify | reference `SCS.Replay` |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Replay/ReplayClockTests.cs` | create | pure clock logic |
 
 ### Do NOT Modify
 
-- `SCS-Unity-Project/Assets/SCS/Runtime/Recording/*`, `tools/sessions/pull-session.sh` — owned by phase-4/task-07-session-recorder
+- `SCS-Unity-Project/Assets/SCS/Runtime/Recording/*`, `Assets/SCS/Core/Recording/*`, `tools/sessions/pull-session.sh`, `docs/ai-knowledge/development/device-debugging.md` — owned by phase-4/task-07-session-recorder
+- `SCS-Unity-Project/Assets/SCS/Core/Telemetry/*`, `Runtime/Telemetry/*`, `Editor/Build/Contributors/EventLogContributor.cs`, `Tests/PlayMode/Telemetry/*` — owned by phase-4/task-08-pipeline-event-log
 - `Core/Sessions/*` — frozen format; amend via `manage-contracts` only
 - `Assets/SCS/XREAL/*`
 

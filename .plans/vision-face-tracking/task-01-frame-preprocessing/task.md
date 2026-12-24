@@ -8,7 +8,7 @@
 **Issue**: none
 **Milestone**: [M1 one speaker, quiet room](../../ROADMAP.md#1-product-goal-and-milestones)
 **Verification rung required**: 2 (EditMode) for conversion correctness; 4 (device timing) for the cost comparison
-**Revisit before executing**: ⚠ `timebase-replay` `phase-2/task-03-clock-domain-probe` (clock-domain probe: Eye resolution, plane strides, frame interval) and task-05 (how the XREAL frame source exposes planes)
+**Revisit before executing**: ⚠ `timebase-replay` `phase-2/task-03-clock-domain-probe` (Eye resolution, plane strides, frame interval) and `timebase-replay` `phase-3/task-05-xreal-device-sources` (how the XREAL frame source exposes planes)
 
 What may change: the target downscale size; whether the frame source hands over CPU plane pointers, copied managed arrays or textures; whether a GPU path is worth measuring at all.
 
@@ -32,16 +32,16 @@ The face model (task-02) wants a small RGB image; the Eye delivers larger YUV fr
   Links: [Unity `AsyncGPUReadback`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/Rendering.AsyncGPUReadback.html), [Unity Compute shaders](https://docs.unity3d.com/6000.0/Documentation/Manual/class-ComputeShader.html)
 - **What the model's image input accepts.** MediaPipe's Java image type (`MPImage`) built from a `ByteBuffer` (`ByteBufferImageBuilder`) is turned into a model input by `AndroidPacketCreator.createImage`, which accepts only `IMAGE_FORMAT_RGBA` (4 channels), `IMAGE_FORMAT_RGB` (3 channels) and `IMAGE_FORMAT_ALPHA` for `ByteBuffer` storage and rejects YUV formats (read in the MediaPipe source on `master`, 2026-12-24). Its RGB path computes a row step padded to a multiple of 4 bytes, so a tightly packed RGB buffer is only unambiguous when `width × 3` is a multiple of 4. We therefore emit **RGBA**: every row is `width × 4` bytes with no padding question, at the cost of one extra byte per pixel.
   Links: [MediaPipe `ByteBufferImageBuilder`](https://ai.google.dev/edge/api/mediapipe/java/com/google/mediapipe/framework/image/ByteBufferImageBuilder), [MediaPipe `MPImage`](https://ai.google.dev/edge/api/mediapipe/java/com/google/mediapipe/framework/image/MPImage), [`AndroidPacketCreator.java` (source)](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/java/com/google/mediapipe/framework/AndroidPacketCreator.java)
-- **Direct ByteBuffers across JNI.** A Java direct `ByteBuffer` wraps native memory that both C# (via its address) and Java can see, so a frame can be handed to Java without copying a managed array through JNI on every frame.
-  Links: [Java `ByteBuffer`](https://developer.android.com/reference/java/nio/ByteBuffer), [Android JNI tips](https://developer.android.com/training/articles/perf-jni)
+- **Direct ByteBuffers across JNI.** A Java direct `ByteBuffer` wraps native memory that both C# (via its address) and Java can see, so a frame can be handed to Java without copying a managed array through JNI on every frame. Managed arrays can be moved by the garbage collector, so we never hand their address to Java; instead we allocate one block of unmanaged memory per pool slot once (it never moves and is freed explicitly), wrap it once with `AndroidJNI.NewDirectByteBuffer`, keep a global reference, and convert straight into that block.
+  Links: [Java `ByteBuffer`](https://developer.android.com/reference/java/nio/ByteBuffer), [Android JNI tips](https://developer.android.com/training/articles/perf-jni), [Unity `AndroidJNI.NewDirectByteBuffer`](https://docs.unity3d.com/6000.0/Documentation/ScriptReference/AndroidJNI.NewDirectByteBuffer.html)
 
 ## Context
 
-- Frame source and sample type: `timebase-replay` plan (`contracts/sensor-samples.md`, task-05 XREAL frame source, task-06 replay source). Use the names that contract froze; this task consumes the frame sample (planes, width, height, strides, capture timestamp) and does not modify it.
+- Frame source and sample type: `timebase-replay` plan (`contracts/sensor-samples.md`, `phase-3/task-05-xreal-device-sources` XREAL frame source, `phase-4/task-06-replay-sources` replay source). Use the names that contract froze; this task consumes the frame sample (planes, width, height, strides, capture timestamp) and does not modify it.
 - XREAL facts (local 3.1.9 Preview package, read only): frames default to YUV_I420; the SDK reads CPU plane pointers internally via `XREALPlugin.TryGetRGBCameraDataPlane(frameHandle, plane, out IntPtr, out Vector2Int)` and also offers RGB_888 via `SetRGBCameraImageFormat` (useful as a colour reference). Never copy SDK code.
 - Field test: about 30 fps, resolution not recorded (RESEARCH.md gate 3). Resolution comes from `timebase-replay` `phase-2/task-03-clock-domain-probe`.
 - Prior art (third-party, no license, do not copy code) downscaled Eye frames to about 640 px before face landmarks (research digest; unverified for our camera).
-- Conventions: AGENTS.md constraints 8–10 (asmdefs, C# 9, no allocations in `Update`); SCS-Unity-Project/AGENTS.md native bridge pattern.
+- Conventions: AGENTS.md constraints 8–10 (asmdefs, C# 9, no allocations in `Update`); SCS-Unity-Project/AGENTS.md native bridge pattern. Runtime installation (ROADMAP section 3, convention 7): the timing probe is a dev-only component that installs itself with a `[RuntimeInitializeOnLoadMethod]` driver compiled only into development builds (no scene change). File ownership is strict (convention 10): this task owns the vision pipeline KB doc; later tasks of this plan write their own KB docs and link to it.
 - Execution gates: [ROADMAP section 7](../../ROADMAP.md#7-how-blocks-are-executed-learning-mode).
 
 ## Before You Start
@@ -57,7 +57,7 @@ The face model (task-02) wants a small RGB image; the Eye delivers larger YUV fr
 
 ## Scope
 
-**In**: YUV I420 → RGBA conversion (matrix and range selectable), integer-factor box downscale, pooled output buffers, a preprocessor component that turns a frame sample into a model-input buffer plus the scale factors needed to map back to original coordinates; a direct-buffer handoff helper; a measured CPU vs GPU comparison on device.
+**In**: YUV I420 → RGBA conversion (matrix and range selectable), integer-factor box downscale writing into a caller-provided destination span, pooled output buffers, a preprocessor component that turns a frame sample into a model-input buffer plus the scale factors needed to map back to original coordinates; the direct-buffer pool in `SCS.Android` that task-02 uses to hand frames to Java; a measured CPU vs GPU comparison on device.
 **Out**: running any face model (task-02); colour correction or exposure handling; rotating/cropping to regions of interest (later optimisation); storing frames.
 
 ## File Ownership
@@ -65,14 +65,18 @@ The face model (task-02) wants a small RGB image; the Eye delivers larger YUV fr
 | File | Action | Notes |
 |------|--------|-------|
 | `SCS-Unity-Project/Assets/SCS/Core/Vision/YuvToRgb.cs` | create | Engine-free conversion + box downscale over spans/arrays, stride-aware |
-| `SCS-Unity-Project/Assets/SCS/Core/Vision/ModelInputFrame.cs` | create | Pooled RGBA output buffer (row = width × 4 bytes) + scale/offset metadata + source capture time |
+| `SCS-Unity-Project/Assets/SCS/Core/Vision/ModelInputFrame.cs` | create | RGBA model-input descriptor (row = width × 4 bytes) over a destination the pool provides + scale/offset metadata + source capture time |
 | `SCS-Unity-Project/Assets/SCS/Core/Vision/FramePreprocessor.cs` | create | Chooses factor, owns pool, converts one frame sample |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Vision/GpuFramePreprocessor.cs` | create | Measurement-only GPU path (shader + `AsyncGPUReadback`); deleted or kept per the decision in step 5 |
 | `SCS-Unity-Project/Assets/SCS/Runtime/Vision/Shaders/YuvToRgbDownscale.shader` (or `.compute`) | create | Only if the GPU path is measured |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/VisionTimingProbe.cs` | create | Dev-build timing log (tag `SCS.Vision`) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/VisionTimingProbe.cs` | create | Dev-build timing log (tag `SCS.Vision`); installs itself through a `[RuntimeInitializeOnLoadMethod]` driver inside `#if DEVELOPMENT_BUILD` (convention 7) |
+| `SCS-Unity-Project/Assets/SCS/Android/Vision/DirectFrameBufferPool.cs` | create | `SCS.Android`: fixed pool of unmanaged RGBA blocks (allocated once with `Marshal.AllocHGlobal` or a persistent `NativeArray<byte>`, freed on shutdown), each wrapped once with `AndroidJNI.NewDirectByteBuffer` and held as a global reference; exposes a `Span<byte>` per slot for `FramePreprocessor` to convert into (zero copy) and the `ByteBuffer` handle for task-02; Editor stub returns managed buffers |
+| `SCS-Unity-Project/Assets/SCS/Core/SCS.Core.asmdef` | modify | `allowUnsafeCode: true` only if the owner approves pointer-based plane reads in step 2 (fallback: `Marshal.Copy` of each plane into a pooled array; no change) |
+| `SCS-Unity-Project/Assets/SCS/Android/SCS.Android.asmdef` | modify | `allowUnsafeCode: true` only if the zero-copy span needs a pointer (owner approves in step 4; the fallback copies with `Marshal.Copy` and needs no change) |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/YuvToRgbTests.cs` | create | Synthetic colour bars, gradients, odd strides |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/FramePreprocessorTests.cs` | create | Scale metadata, pooling (no growth), coordinate mapping |
 | `docs/measurements/vision-preprocess-{YYYY-MM-DD}.md` | create | Device timing record (date from `date`) |
+| `docs/ai-knowledge/architecture/vision-pipeline.md` | create | Vision pipeline overview + preprocessing (this task only; later tasks link to it) |
 | folder `.meta` files | create via import | Never by hand (constraint 6) |
 
 ### Do NOT Modify
@@ -95,7 +99,7 @@ Write `YuvToRgbTests` first: synthetic I420 colour bars (known Y/U/V per bar →
 Implement `ModelInputFrame` (RGBA bytes, width, height, `scaleX/scaleY`, offsets, source `frame_capture_ns`, source frame index) and `FramePreprocessor` (picks the integer factor from the owner's target long side, keeps a small fixed pool so a buffer in use by the model is never overwritten). Tests: mapping a model-input pixel back to original normalised coordinates; pool never grows over many frames; odd dimensions handled. Explain why coordinates must map back to the *original* frame (contract requirement 3; intrinsics belong to the original resolution).
 
 ### Step 4: Direct-buffer handoff (no model yet)
-Add a helper that exposes a pooled buffer as a Java direct `ByteBuffer` (allocated once, reused) so task-02 can hand frames to Java without per-frame managed→Java copies. In this task the Java side only reads the buffer size and one checksum to prove the handoff works on device; keep that throwaway check out of committed production code or behind a dev flag. Explain JNI cost: one call per frame vs copying arrays through JNI. Rejected: `AndroidJavaObject.Call` with a `byte[]` per frame (copies and allocates).
+Add `DirectFrameBufferPool` in `SCS.Android`: a small fixed number of slots, each one unmanaged block allocated once and never moved (no GC pinning needed), wrapped once with `AndroidJNI.NewDirectByteBuffer` and kept as a global reference until shutdown. `FramePreprocessor` converts straight into a slot's span (zero copy; needs `unsafe` to build a span over the pointer — ask the owner; the fallback converts into a pooled managed array and copies it with one `Marshal.Copy` per frame, measured in step 5). A slot is reused only after the consumer (task-02's Java runner) releases it. In this task the Java side only reads the buffer size and one checksum through a dev-only call to prove the handoff works on device; keep that throwaway check behind `#if DEVELOPMENT_BUILD`. Explain JNI cost: one call per frame vs copying arrays through JNI. Rejected: `AndroidJavaObject.Call` with a `byte[]` per frame (copies and allocates); passing a pinned managed array's address (the pin would have to outlive the call while Java reads asynchronously).
 
 ### Step 5: Measure CPU vs GPU on device
 Build a development APK with the XREAL session, Eye capture and stereo render running and `VisionTimingProbe` logging, per frame, conversion time and (GPU path) readback latency, using the SCS clock. Run both paths for the same session length on the same day; pull the log (text only) and compute median and tail with a small script or by hand. Write `docs/measurements/vision-preprocess-{date}.md` with all constraint-2 metadata (device, Android build, glasses firmware, SDK, Control Glasses, editor, resolution in/out, path, sample count, median, p95/max). Owner picks the path; delete the losing path's code or keep it behind a define with a one-line reason in `status.md`. Note whether the SDK's own Y/U/V texture uploads already cost main-thread time (they happen inside the SDK).
@@ -114,9 +118,9 @@ With the owner's per-case permission only (constraint 3) — or with a synthetic
 
 ## Documentation / KB Updates
 
-- [ ] Create `docs/ai-knowledge/architecture/vision-pipeline.md` (owned along the plan's dependency chain: tasks 02–05 extend it; see Conflict Avoidance Notes) (frontmatter with `last_updated` from `date`, Context keywords: YUV, I420, stride, BT.601, downscale, direct ByteBuffer) with the preprocessing section; later tasks extend it
+- [ ] Create `docs/ai-knowledge/architecture/vision-pipeline.md` (owned only by this task; frontmatter with `last_updated` from `date`, Context keywords: YUV, I420, stride, BT.601, downscale, direct ByteBuffer): a short overview of the whole vision pipeline (stages and which block documents each: `integrations/face-landmarker.md` from task-02, `development/session-face-annotation.md` from task-03, `architecture/face-tracker.md` from task-04, `architecture/visual-speech-activity.md` from task-05) plus the preprocessing section
 - [ ] Run `check-kb-index`
-- [ ] No RESEARCH.md change unless the measured resolution/strides add to the Eye evidence row (then update it with the measurement link)
+- [ ] No RESEARCH.md change (task-02 owns RESEARCH.md for this plan); resolution and stride facts go into the measurement record
 
 ## Owner Review Checklist
 
@@ -151,9 +155,9 @@ Questions you should be able to answer:
 - Resolution, strides and plane exposure unknown until `timebase-replay` `phase-2/task-03-clock-domain-probe` / `phase-3/task-05-xreal-device-sources` — ⚠ revisit; provisional: CPU plane pointers, integer downscale to the owner's target.
 - Camera colour matrix/range undocumented — provisional: BT.601 limited range, verified in step 6 if permitted.
 - Output layout RGBA vs RGB — decided RGBA (MediaPipe `ByteBuffer` path accepts RGBA/RGB/ALPHA only; RGBA avoids row-padding ambiguity); re-confirmed in step 1 for the pinned release.
-- `unsafe` code may be needed to read native plane pointers efficiently — needs `allowUnsafeCode` in the asmdef; ask the owner, explain the trade-off (speed vs safety), alternative `Marshal.Copy` into a pooled array.
+- `unsafe` code may be needed to read native plane pointers and to build a span over the unmanaged slot efficiently — needs `allowUnsafeCode` in the relevant asmdef (`SCS.Core` for plane reads, `SCS.Android` for the slot span; this task owns those rows); ask the owner, explain the trade-off (speed vs safety), alternative `Marshal.Copy` into and out of pooled arrays.
 - Decision needed from the owner: target downscale long side (step 3), chosen path (step 5).
 
 ## Conflict Avoidance Notes
 
-- `docs/ai-knowledge/architecture/vision-pipeline.md` is created here and extended by tasks 02, 03, 04 and 05. The plan is a strict chain (01 → 02 → 03 → 04 → 05), so no two of these tasks run in parallel (ROADMAP section 3, convention 10).
+- Strict ownership (ROADMAP section 3, convention 10): no file in this table is modified by another task of this plan. `docs/ai-knowledge/architecture/vision-pipeline.md` belongs to this task alone; tasks 02–05 write their own KB docs and link to it. `DirectFrameBufferPool.cs` is consumed (not modified) by task-02.

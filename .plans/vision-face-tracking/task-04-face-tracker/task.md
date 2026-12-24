@@ -31,11 +31,12 @@ Captions follow a *person*, not a detection. A caption that jumps when a detecti
 
 ## Context
 
-- Input: `FaceFrameResult` per the frozen `face-observations` contract (task-02), from the device driver or the replay source (task-03).
+- Input: `FaceFrameResult` per the frozen `face-observations` contract (task-02), drained from an `IFaceResultSource` — the device driver (task-02) or the replay source (task-03); the tracker does not know which.
 - Output (consumed by task-05 and `captions-anchoring`): `FaceTrack` snapshots — track id, state (tentative/confirmed/coasting/lost), smoothed normalised bbox and centre, velocity, last-observed capture time, latest observation reference (landmarks/blendshapes), confidence. Define the type here; document it in the vision KB doc (it is internal to SCS, not a cross-plan contract file, but `captions-anchoring` reads it — keep it stable and note changes in the KB doc).
-- Pipeline events: the tracker emits `vision/track` events through `IEventSink` (`SCS.Core`, from `timebase-replay` `phase-4/task-08-pipeline-event-log`; data keys `state`, `cx`, `cy`, `size` per `.plans/timebase-replay/contracts/pipeline-events.md`), one per track per tracker update and one on every state transition. Because both live in `SCS.Core`, the tracker takes the sink as a constructor argument (a null sink by default).
+- Pipeline events: the tracker emits `vision/track` events through `IEventSink` (`SCS.Core`, from `timebase-replay` `phase-4/task-08-pipeline-event-log`; data keys `state`, `cx`, `cy`, `size` per `.plans/timebase-replay/contracts/pipeline-events.md`, whose `state` values include `coasting` alongside tentative/confirmed/lost), one per track per tracker update and one on every state transition. Because both live in `SCS.Core`, the tracker takes the sink as a constructor argument (a null sink by default).
 - Code lives in `SCS.Core` (engine-free, `System.Numerics`), so it is fully testable in EditMode. No allocations per update in steady state (constraint 10 applies to the caller's `Update`).
 - No identity: tracks are anonymous and live only in memory for the session; no face embeddings (privacy, model-card scope). Re-entry after long absence gets a new ID in M1 (M2 `multi-speaker-tracking` revisits).
+- Debug overlay: track IDs are drawn by a new `TrackOverlayLayer` registered with task-02's `FaceOverlayLayers` registry (it installs itself in development builds through a `[RuntimeInitializeOnLoadMethod]` driver inside `#if DEVELOPMENT_BUILD`); `FaceDebugOverlay.cs` itself is not edited (ROADMAP conventions 7 and 10).
 - Execution gates: [ROADMAP section 7](../../ROADMAP.md#7-how-blocks-are-executed-learning-mode). Risk area: speaker attribution (indirectly) — both reviews.
 
 ## Before You Start
@@ -47,7 +48,7 @@ Captions follow a *person*, not a detection. A caption that jumps when a detecti
 
 ## Scope
 
-**In**: assignment (greedy first, Hungarian if the crossing tests need it), constant-velocity filter on box centre and size, lifecycle with capture-time thresholds, per-track confidence, configuration object with documented defaults, synthetic trajectory generator for tests, PlayMode replay test, a dev HUD showing track IDs.
+**In**: assignment (greedy first, Hungarian if the crossing tests need it), constant-velocity filter on box centre and size, lifecycle with capture-time thresholds, per-track confidence, configuration object with documented defaults, synthetic trajectory generator for tests, PlayMode replay test, a dev overlay layer showing track IDs plus a `HudLines` track count.
 **Out**: appearance features or re-identification; 3D/world-space tracking (anchoring does projection); multi-speaker tuning (M2); visual activity (task-05).
 
 ## File Ownership
@@ -62,12 +63,13 @@ Captions follow a *person*, not a detection. A caption that jumps when a detecti
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/SyntheticFaceTrajectories.cs` | create | Test helper generating observation streams |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Vision/FaceTrackerTests.cs` | create | Crossing, occlusion, jitter, birth/death, uneven frame intervals; `vision/track` events checked with `MemoryEventSink` |
 | `SCS-Unity-Project/Assets/SCS/Tests/PlayMode/Vision/FaceTrackerReplayTests.cs` | create | Replays an annotated session; counts ID switches and lost tracks |
-| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/FaceDebugOverlay.cs` | modify | Show track IDs and state (file created in task-02; shared along the chain, see Conflict Avoidance Notes) |
+| `SCS-Unity-Project/Assets/SCS/Runtime/Vision/TrackOverlayLayer.cs` | create | `IFaceOverlayLayer` drawing track IDs and states; registers with `FaceOverlayLayers` from a dev-only `[RuntimeInitializeOnLoadMethod]` driver |
+| `docs/ai-knowledge/architecture/face-tracker.md` | create | This task's KB doc: tracking model, `FaceTrack` fields (consumed by `captions-anchoring`), settings and how defaults were derived; links to `architecture/vision-pipeline.md` |
 
 ### Do NOT Modify
 
 - Contract types (`FaceObservation.cs`, `LandmarkSubset.cs`) — frozen; amendments go through `manage-contracts`
-- `ReplayFaceObservationSource.cs` (task-03) — consume only
+- `ReplayFaceObservationSource.cs` (task-03), `FaceDebugOverlay.cs` and `IFaceOverlayLayer.cs` (task-02), and the KB docs of tasks 01–03 — consume or link only
 
 ## Implementation Steps
 
@@ -87,7 +89,7 @@ Implement the cost matrix with a gate (maximum cost) and greedy assignment; run 
 Implement tentative → confirmed (N hits within a capture-time window), coasting (predicted, confidence decaying with time since last observation), lost/deleted after a timeout; emit `vision/track` events through the injected `IEventSink` on each update and each state transition (`capture_ns` = the frame's capture time), with a test using `MemoryEventSink`; expose confidence as a documented function of hits, age and detector presence. All thresholds in `FaceTrackerSettings` with defaults derived from task-02's measured result interval (write down the derivation, not invented numbers).
 
 ### Step 6: Replay test and HUD
-PlayMode replay on an annotated session (synthetic or, with permission, recorded): count ID switches and lost tracks; record the counts in `status.md` as observations (with session id and model id). Add track IDs to the face overlay and a track-count line through `HudLines`; on device (optional, rung 4) the owner watches IDs stay stable while a consenting person moves.
+PlayMode replay on an annotated session (synthetic or, with permission, recorded): count ID switches and lost tracks; record the counts in `status.md` as observations (with session id and model id). Add `TrackOverlayLayer` (track IDs on the face overlay) and a track-count line through `HudLines`; on device (optional, rung 4) the owner watches IDs stay stable while a consenting person moves.
 
 ## Testing
 
@@ -99,7 +101,7 @@ PlayMode replay on an annotated session (synthetic or, with permission, recorded
 
 ## Documentation / KB Updates
 
-- [ ] Extend `docs/ai-knowledge/architecture/vision-pipeline.md`: tracking model, `FaceTrack` fields (consumed by `captions-anchoring`), settings and how defaults were derived
+- [ ] Create `docs/ai-knowledge/architecture/face-tracker.md` (frontmatter `last_updated` from `date`, Context keywords): tracking model, `FaceTrack` fields (consumed by `captions-anchoring`), settings and how defaults were derived; link to the earlier vision docs instead of editing them
 - [ ] Run `check-kb-index`
 
 ## Owner Review Checklist
@@ -133,4 +135,4 @@ Questions you should be able to answer:
 
 ## Conflict Avoidance Notes
 
-- Shared along this plan's dependency chain (01 → 02 → 03 → 04 → 05; ROADMAP section 3, convention 10): `FaceDebugOverlay.cs` (created by task-02, extended here, then by task-05) and `docs/ai-knowledge/architecture/vision-pipeline.md`. No two of these tasks run in parallel.
+- Strict ownership within this flat plan (ROADMAP section 3, convention 10): no file in this table is modified by another task of the plan. The overlay is extended by adding `TrackOverlayLayer` through task-02's registry; task-05 adds its own layer the same way.
