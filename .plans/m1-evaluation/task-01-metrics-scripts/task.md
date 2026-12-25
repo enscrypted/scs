@@ -29,7 +29,7 @@ Extend `tools/eval/scs_eval/` so that pulled session event logs plus the canonic
 - WER (labelled replay only);
 - reference-checked first-useful-text latency and stable-text latency (labelled replay only);
 - the VAD onset bias (`audio/vad_start` vs labelled `start_ns`, on recorded sessions run in replay) and the live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)" in pipeline-mode sessions, with no usefulness check (ROADMAP conventions 13–14);
-- placement outcomes per final segment, in five categories;
+- placement outcomes per final segment, in seven categories (including `wearer_hidden` and `real_speech_hidden`);
 - caption-anchor jitter.
 
 Add an M1 report generator, built on the existing `report.py`, that writes `m1-results-{date}.md` with constraint-2 metadata filled from the session manifest and the events header (model metadata from the header's `models` array). It refuses to write a report with any metadata field missing. Also extend the existing `scs_eval/__main__.py` (created by `asr-benchmark` `phase-1/task-01-corpus-and-metrics`) with an `m1-report` subcommand.
@@ -54,14 +54,16 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
   - With small samples, percentiles are unstable, so n is always reported next to them.
   - Links: [The Tail at Scale (Dean & Barroso)](https://research.google/pubs/the-tail-at-scale/), [`numpy.percentile`](https://numpy.org/doc/stable/reference/generated/numpy.percentile.html).
 - **Classification outcomes for placement.**
-  - Each spoken segment's *final* placement is one of five outcomes (the same categories as `captions-anchoring` `task-04-association-v1`):
+  - Each spoken segment's *final* placement is one of seven outcomes (the same categories as `captions-anchoring` `task-04-association-v1`):
     - **correct anchor**: anchored to the track the label maps to;
     - **wrong anchor**: anchored, but the label maps to another track or to no visible speaker;
     - **wearer anchored**: a `wearer` interval shown anchored to a visible person (a severe class, reported separately);
     - **correct abstain**: sent to the panel when the label is `wearer` or `offscreen`;
-    - **missed anchor**: sent to the panel although the label maps to a visible, speaking track.
+    - **missed anchor**: sent to the panel although the label maps to a visible, speaking track;
+    - **wearer_hidden**: a `wearer` interval hidden (placement `hidden`, reason `wearer`): the self-speaker design target working (owner decision OD2, 2026-12-24);
+    - **real_speech_hidden**: any non-`wearer` interval hidden: a real speaker's words dropped, the headline error of the hiding policy.
   - Partials may move between the panel and an anchor before the final, so scoring uses the decision with `final: true` and the highest `revision` (the transcript segment revision) for each segment, with the latest `decision_seq` breaking ties.
-  - Counting the outcomes separately turns the product rule (abstaining beats misattributing) into numbers: a missed anchor is a soft failure, a wrong anchor or wearer anchor a hard one. Merging "correct abstain" with "missed anchor" would hide the soft failures.
+  - Counting the outcomes separately turns the product rule (abstaining beats misattributing) into numbers: a missed anchor is a soft failure, a wrong anchor or wearer anchor a hard one, and `real_speech_hidden` the hardest, because the words never reach the wearer at all. Merging "correct abstain" with "missed anchor" would hide the soft failures.
 - **Measuring a proxy's bias.**
   - A live session with the recorder off has no labels, so the only onset available is the pipeline's own VAD start. That is a proxy: it fires some time after (or occasionally before) the true speech onset. Live runs also carry no reference text, so their latency is reported only as the named proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)", with no usefulness check; reference-checked "first useful text" comes only from labelled replay.
   - Measuring the proxy against ground truth (labelled `start_ns` on recorded sessions replayed through the same VAD) gives a bias *distribution*. Reporting live latency together with that distribution is honest; silently adding a median correction is not.
@@ -133,7 +135,7 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
   - WER, per segment and pooled;
   - reference-checked first-useful-text latency and stable-text latency (labelled replay);
   - VAD onset bias on recorded sessions (replay) and the live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)" on pipeline-mode sessions;
-  - placement outcomes (five categories) from each segment's `association/decision` and `caption/shown` event with `final: true`, highest `revision`, latest `decision_seq` (counts and rates);
+  - placement outcomes (seven categories, with `real_speech_hidden` as a headline line next to WER) from each segment's `association/decision` and `caption/shown` event with `final: true`, highest `revision`, latest `decision_seq` (counts and rates);
   - anchor jitter: displacement statistics of `caption/anchor` events during label intervals with `speaker_static = true`;
   - stage latencies from `emit_ns - capture_ns`.
 - **Distribution summaries** in the existing `stats.py`: n, min, median, p90, p95, max, and a "small n" flag.
@@ -185,7 +187,7 @@ With the owner, write the exact definitions as module docstrings:
 - the segment alignment rule (overlap on the capture clock);
 - the first-useful-text rule;
 - the stable-text rule;
-- the five placement outcomes, scored on `final: true`, highest `revision`, latest `decision_seq`;
+- the seven placement outcomes (`real_speech_hidden` reported as a headline error), scored on `final: true`, highest `revision`, latest `decision_seq`;
 - the M1 `p1`-to-track mapping (the shared `map_speakers_to_tracks` function) and the `unmapped` count;
 - the VAD onset bias definition (labelled `start_ns` to the first overlapping `audio/vad_start`, from replayed recorded sessions) and the live proxy definition (`audio/vad_start` to the first non-empty partial of the segment it opens; no usefulness check, because live runs carry no reference text);
 - the anchor-jitter definition.
@@ -238,8 +240,8 @@ Show example fixtures with synthetic text (public-domain sentences). Explain two
 **Placement.**
 - For each segment, select the `association/decision` (and matching `caption/shown`) event with `final: true` and the highest `revision`; the latest `decision_seq` breaks ties (pipeline-events contract).
 - Map the overlapping label interval to a track with the shared `map_speakers_to_tracks` function (M1 rule from the session-format contract); `unmapped` intervals are excluded from the outcome rates and counted.
-- Classify each segment into one of five outcomes: correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor (Concepts). These match `captions-anchoring` `task-04-association-v1`'s `PlacementOutcome` categories.
-- Report counts and rates, with wearer anchored also reported on its own line.
+- Classify each segment into one of seven outcomes: correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor, `wearer_hidden`, `real_speech_hidden` (Concepts). A `hidden` decision has no `caption/shown` event; score it from `association/decision` alone. These match `captions-anchoring` `task-04-association-v1`'s `PlacementOutcome` categories.
+- Report counts and rates, with wearer anchored and `real_speech_hidden` also reported on their own headline lines, and the share of `wearer` intervals hidden (`wearer_hidden` / all `wearer` intervals).
 - Unknown `reason` values (for example `multiple_faces`) are passed through and counted, never rejected.
 
 **Jitter.**
@@ -248,7 +250,7 @@ Show example fixtures with synthetic text (public-domain sentences). Explain two
 - Also report angles if head pose is present.
 
 Show tests for:
-- each of the five outcomes constructed, including a partial that starts in the panel and a final that is anchored, a revision tie broken by `decision_seq`, and `unmapped` intervals (no confirmed track; two tracks within the margin) produced by the shared function;
+- each of the seven outcomes constructed (including a hidden `wearer` interval and a hidden non-wearer interval with no `caption/shown`), including a partial that starts in the panel and a final that is anchored, a revision tie broken by `decision_seq`, and `unmapped` intervals (no confirmed track; two tracks within the margin) produced by the shared function;
 - constructed jitter.
 
 ### Step 6: Distributions and stage latencies
@@ -287,7 +289,7 @@ Run the pytest suite and show the summary (`pytest: N passed, M failed`). This i
 - [ ] pytest: the reader handles rotation, truncation, unknown keys/types, and gaps vs drops (verification: metrics correct)
 - [ ] pytest: the `labels.csv` loader validates the schema and resolves `script_ref`; malformed rows are rejected with a clear message
 - [ ] pytest: WER, reference-checked first-useful-text and stable-text latencies match constructed answers on labelled replay streams; live streams yield only the named proxy
-- [ ] pytest: the five placement outcomes are scored on `final: true` / highest `revision` / latest `decision_seq`; partial-to-final moves, `unmapped` intervals (from the shared mapping function) and unknown reasons are handled; anchor jitter matches constructed answers (verification: placement per final segment)
+- [ ] pytest: the seven placement outcomes are scored on `final: true` / highest `revision` / latest `decision_seq`; partial-to-final moves, `unmapped` intervals (from the shared mapping function) and unknown reasons are handled; anchor jitter matches constructed answers (verification: placement per final segment)
 - [ ] pytest: the VAD onset bias matches constructed recorded sessions; the live proxy from `audio/vad_start` matches constructed streams; the live proxy is refused without a VAD bias (verification: live latency reference)
 - [ ] pytest: the existing `report`, `wer` and `labels-check` subcommands still work after adding `m1-report`
 - [ ] pytest: the report generator refuses incomplete metadata, never emits `text` content, and refuses synthetic input for `docs/measurements/` (verification: report and privacy)
@@ -308,8 +310,8 @@ Run the pytest suite and show the summary (`pytest: N passed, M failed`). This i
 ## Owner Review Checklist
 
 - [ ] The written definitions match what you consider "useful" and "stable" text
-- [ ] Wearer intervals are a separate category, and their misplacement counts as a hard failure
-- [ ] Placement uses the same five categories as `captions-anchoring` `task-04-association-v1`, scored on the final revision, not the first decision
+- [ ] Wearer intervals are a separate category; anchoring them is a hard failure, and hiding anyone else's speech (`real_speech_hidden`) is reported as a headline error
+- [ ] Placement uses the same seven categories as `captions-anchoring` `task-04-association-v1`, scored on the final revision, not the first decision
 - [ ] Live latency is never shown without the VAD onset bias beside it
 - [ ] Every figure in a generated report has n next to it and a metadata table above it
 - [ ] Synthetic outputs can never land in `docs/measurements/`

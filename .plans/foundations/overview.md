@@ -154,6 +154,7 @@ Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts 
 | 2026-12-24 | D1 compares 6000.0.85f2 with 6.3 LTS only; 6000.7 LTS is excluded | Newest line, not XREAL-listed, and 6.3 is supported past the demo (task-06) |
 | 2026-12-24 | `AppStateHost` in `SCS.Core` exposes the app state to `SCS.XREAL`/`SCS.Android`/`SCS.Replay` dev drivers | They may reference `SCS.Core` only; without it they would need a forbidden `SCS.Runtime` reference (planning review round 3) |
 | 2026-12-24 | task-02 declares `com.unity.xr.core-utils` and `com.unity.xr.management` directly at their locked versions, with license rows | Both arrive today only through the gitignored XREAL package, so an SDK-less clone would not compile; `xr.management` is declared in phase 1 because `Packages/*` and `RESEARCH.md` belong to task-06 in phase 3 (planning review round 3) |
+| 2026-12-24 | Owner approved the generated-artifact exception: gitignored generated build artifacts (`SCS-Unity-Project/Assets/Scenes/`, `SCS-Unity-Project/Assets/SCS/Generated/`) are allowed; root AGENTS.md constraint 6 says so | Generated scenes and build info are rebuilt by the build script and never merged by hand; task-01's `SCS-Unity-Project/AGENTS.md` note only points to the rule |
 
 ## Risks
 

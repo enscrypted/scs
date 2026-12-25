@@ -36,7 +36,7 @@ Define the voice-cue contract and a heuristics-only turn-change cue first (so `a
 - `voice/*` pipeline events: a new Stage value and types added through the pipeline-events change protocol (table row plus Change Log), owned by this plan as the first emitter
 
 ### Out of Scope
-- Speaker identification, enrolment or recognising people across sessions — product rule and privacy; SCS never names people
+- Speaker identification, enrolment of other people, or recognising other people across sessions — product rule and privacy; SCS never names people. The single exception is the wearer's own opt-in voice profile (task-06, owner decision OD2)
 - Diarization models that need cloud services or gated downloads at runtime — offline rule (constraint 1)
 - Source separation of overlapping voices — later research; overlap is handled by `association-v2` policy
 - NPU execution — `npu-acceleration` (and note the Qualcomm biometric clause if ever considered)
@@ -65,6 +65,7 @@ Define the voice-cue contract and a heuristics-only turn-change cue first (so `a
 | `task-03-embedding-turn-detector` | Embedding-based turn changes (only if D11 allows) | Engine-free detector behind `IVoiceCueSource`: embeddings over sliding windows within VAD speech, cosine distance between adjacent windows, change points with hysteresis and minimum segment length; compare against the task-01 baseline on the same labelled sessions. Ends with EditMode tests and a replay comparison. Concept: change-point detection on a distance signal. | task-01, task-02 | Window length and RTF from task-02; dropped if D11 stops embeddings |
 | `task-04-session-voice-clusters` | Session-local voice clusters (only if D11 allows) | Online clustering of speech segments into anonymous `v1`, `v2`, … for the current session (centroids in memory, cleared at session end), with a confidence and an "uncertain" result; `voice/cluster` events carry labels and distances only and are persisted only in consented eval sessions; optional wearer-voice hint (the cluster whose segments are loud while visible faces are inactive), tested as a hypothesis. Ends with EditMode tests (including "nothing persists outside eval sessions") and replay purity scores. Concept: online clustering and why it drifts. | task-03 | Real sessions may show clusters merge for similar voices; dropped if D11 stops embeddings |
 | `task-05-voice-cue-integration` | Voice cue in the app | Device implementation on the 16 kHz path fed by the composition root's fan-out of the resampled stream (ROADMAP convention 13), selecting the heuristics-only or embedding-based cue per D11; emits `voice/*` events through `IEventSink` under the privacy gate; installed via a contributor; device run under the full pipeline with queue and thermal measurement. Ends with a rung-4 run and an events check. Concept: adding a worker-thread stage without breaking the real-time budget. | task-01 (and task-04 if D11 allows); `asr-integration` `phase-1/task-01-recognizer-interface` (`AudioToRecognizerPump` pattern); `captions-anchoring` `task-05-m1-pipeline-wiring` (composition root) | Thermal headroom left after M1 |
+| `task-06-wearer-voice-enrollment` | Opt-in wearer voice enrollment (only if D11 allows) | Owner decision OD2 (2026-12-24): the wearer may enroll their own voice once (a short guided reading in a dev-build or settings flow, explicit opt-in). The resulting own-voice profile (embedding centroid plus metadata, no audio) is stored locally on the device, deletable from the app, never uploaded and never used for anyone else; bystander voices are never enrolled or stored. Behind `IVoiceCueSource` it adds a `wearer_likelihood` cue that `association-v2` uses to hide confident wearer speech (the M1 heuristics remain the fallback). Ends in EditMode tests (profile save/load/delete, never-persisted-for-others checks) and a replay/device run measuring correctly hidden wearer speech vs wrongly hidden real speech (`wearer_hidden`, `real_speech_hidden`). Concept: speaker verification (one enrolled target vs everyone else) and its thresholds. | task-02, task-05; `captions-anchoring` `task-04-association-v1` (M1 wearer heuristics) | D11 outcome; embedding quality on the processed glasses audio; how well M1 heuristics already hide wearer speech |
 
 ## Concepts the owner will learn
 
@@ -78,7 +79,7 @@ Define the voice-cue contract and a heuristics-only turn-change cue first (so `a
 
 - **D11** (roadmap): voice-continuity model and its legal reading, including bystander voices processed in public during M3 — decided in task-02 by the owner
 - **D-voice-continuity-1: window length and hop** — from task-02/03 measurements (latency vs accuracy)
-- **D-voice-continuity-2: wearer-voice hint** — use the cluster hint in association or not; decided from task-04 replay results
+- **D-voice-continuity-2: wearer voice** — decided by the owner 2026-12-24 (OD2): the design target is recognising and hiding the wearer's own speech, tuned so real speech from others is not dropped. M1 uses heuristics (`captions-anchoring` `task-04-association-v1`); M2 adds the opt-in enrollment in task-06. Open part: the cue thresholds, owner-set before measuring, from replay results
 
 ## Dependencies
 
@@ -114,7 +115,7 @@ Define the voice-cue contract and a heuristics-only turn-change cue first (so `a
 
 - Is a session-only, non-identifying speaker embedding "biometric processing" under the terms of the chosen model and any applicable law, including for bystander voices processed in public (M3 hall)? — provisional: treat it as sensitive (embedding values in memory only, derived labels only in consented eval sessions, no identification) and record the reading in D11; legal advice is the owner's call
 - Does the 16 kHz path need a separate VAD-gated buffer for embeddings? — provisional: the composition root fans the resampled stream out to this stage (ROADMAP convention 13 allows fan-out of derived streams), with its own consumer queue
-- Can the wearer's voice cluster be found without enrolment? — provisional: test the hypothesis in task-03; never required
+- Can the wearer's voice be found without enrollment? — provisional: the M1 heuristics (level, forward pickup, inactive visible faces) are the baseline; task-06 measures how much the opt-in enrollment adds
 
 ## Risks
 

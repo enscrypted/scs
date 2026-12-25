@@ -111,6 +111,7 @@ The owner fills the thresholds table:
 - stable-text latency (same choice);
 - WER ceiling for the quiet room;
 - maximum wrong placements (including wearer-speech misplacement);
+- maximum `real_speech_hidden` rate (real speech wrongly hidden as wearer speech; owner decision OD2: the hiding policy must not drop others' speech) and the minimum useful share of wearer speech hidden;
 - minimum anchored share when the speaker is visible and speaking;
 - frame-stability limit (anchor jitter);
 - thermal condition at the end of the session;
@@ -172,7 +173,7 @@ With the owner: is M1 done? If yes, update TODO.md and the README status, using 
 - [ ] The thresholds were written and committed before the first measured session
 - [ ] Every number in the results file has n, conditions, its session kind (recorded vs live recorder-off) and the constraint-2 metadata
 - [ ] Every live-latency figure has the VAD onset bias beside it
-- [ ] Wrong placements (especially wearer speech) are reported separately from WER
+- [ ] Wrong placements (especially wearer speech) and `real_speech_hidden` are reported separately from WER, against the owner's thresholds
 - [ ] Failures are described honestly, with "not measured" where data is missing
 - [ ] Your on-device judgement is recorded in your own words
 - [ ] Nothing in the results claims more than these conditions support
