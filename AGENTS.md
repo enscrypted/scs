@@ -29,7 +29,7 @@ Codex and Cursor read this file directly; Claude Code reads it through `CLAUDE.m
 | Targets | Android: Galaxy S25 (SM-S931U1) on Android 17 / One UI 9. No phone-only product stage |
 | XR / input | XREAL SDK 3.1.x (provisioned locally, never committed) + XREAL One Pro glasses + XREAL Eye camera; Control Glasses app on the phone |
 | Native code | None yet. Kotlin/Java/AAR in `Assets/Plugins/Android/`; C/C++ (NDK r27c, CMake) in `SCS-Unity-Project/Native/` only when justified |
-| Evidence capture | `.qa/evidence/` only (gitignored, never committed); agents never open captured media; camera/mic only from synthetic or consenting sources |
+| Evidence capture | `.qa/evidence/` only (gitignored, never committed); agents open captured media only with the owner's per-case permission; camera/mic only from synthetic or consenting sources |
 | Main branch | `master` |
 | Max parallel tasks | 2 (each worktree re-imports `Library/`; the Editor locks an open project; split by assembly, avoid shared scenes/prefabs) |
 
@@ -52,12 +52,12 @@ Index: `docs/ai-knowledge/README.md`. Load only the docs that match the task, ne
 
 ## Critical Constraints
 
-1. **Offline runtime** - The app never needs a network: no cloud ASR, analytics, crash upload, Unity Services or ML Kit telemetry; no `INTERNET` permission in release builds (check with `aapt2 dump permissions`, plus an airplane-mode run). Dev-time tools may use the network; user audio/video never leaves the device
+1. **Offline runtime** - All processing stays on the device: no cloud ASR, analytics, crash upload, Unity Services or ML Kit telemetry. The `INTERNET` permission is allowed (the XREAL SDK reaches the glasses over a USB-Ethernet socket), but the app sends no traffic except on the glasses link (check with an airplane-mode run and a per-UID `dumpsys netstats` record). Dev-time tools may use the network; user audio/video never leaves the device
 2. **Measurements are evidence, never estimates** - Never invent, extrapolate or round up a number. Every latency, accuracy, thermal or battery figure names device, Android build, glasses firmware, SDK and Control Glasses versions, editor, model, conditions, sample count, and median plus tail. Otherwise write "not measured". Editor or emulator numbers never stand in for device numbers
-3. **Privacy (bystanders)** - Agents work from text (logs, metrics). Never request or open screenshots, screen recordings, camera frames or mic audio from a live session; never log bystander transcripts verbosely. Recordings need explicit consent, live in gitignored folders, and are not sent to remote models. Test fixtures are synthetic or licensed with attribution
+3. **Privacy (bystanders)** - Agents work from text (logs, metrics) by default and open screenshots, recordings, camera frames or audio only with the owner's permission for that case; opening media in a hosted agent sends it to that model provider, so never for recordings with non-consenting bystanders, and prefer scripts that output text. Never log bystander transcripts verbosely. Recordings need explicit consent, live in gitignored folders, and are not sent to remote models except as just described. Test fixtures are synthetic or licensed with attribution
 4. **Licensing** - Never commit or copy XREAL SDK code or binaries, Qualcomm runtime libraries, or model weights; provision them locally (`DEV_SETUP.md`). Before adding any dependency or model, record its license and check GPL-3.0 compatibility (`RESEARCH.md`); no external GPL/copyleft code or non-commercial/unlicensed weights without the owner's approval. Proprietary-linking questions go to the owner
 5. **Product rule** - Abstain rather than mis-attribute: uncertain speech goes to the stable panel. All stages carry one monotonic capture timebase
-6. **`.meta` pairs** - Every asset and folder under `Assets/` (and embedded packages) is committed with its `.meta`. Never write, copy, edit or delete a `.meta` by hand; let an import create it, then stage the pair. Move with `git mv` on both. No empty folders
+6. **`.meta` pairs** - Every asset and folder under `Assets/` (and embedded packages) is committed with its `.meta`. Never write, copy, edit or delete a `.meta` by hand; let an import create it, then stage the pair. Move with `git mv` on both. No empty folders. Exception: generated build artifacts (`Assets/Scenes/` with the generated bootstrap scene, `Assets/SCS/Generated/`) are gitignored together with their `.meta` files and never committed
 7. **Serialized assets** - Force Text serialization. Change scenes, prefabs and ScriptableObjects through Editor scripts (`-executeMethod`), not by editing YAML. On a merge conflict in `.unity`/`.prefab`/`.asset`, stop and ask
 8. **Assemblies** - Code lives in `.asmdef` assemblies, not `Assembly-CSharp`. Platform code behind `#if UNITY_ANDROID && !UNITY_EDITOR` with an Editor stub; XREAL code gated with `versionDefines` so clones without the SDK still compile
 9. **C# 9 only** - No file-scoped namespaces, global usings, `required`, raw strings or init-only setters; no records in serialized types
@@ -97,7 +97,7 @@ The Editor has no XREAL Eye camera, glasses microphone or real 6DoF (the SDK com
 
 SCS is a hands-on learning project: the owner reviews every building block and must understand it.
 
-- **Plan first**: work comes from `.plans/` (a top-level roadmap plus component plans made of blocks). Implement only the block you were given; never start the next block without the owner's go-ahead.
+- **Plan first**: work comes from `.plans/` (the roadmap `.plans/ROADMAP.md` plus component plans made of blocks; execution gates in its section 7). Implement only the block you were given; never start the next block without the owner's go-ahead.
 - **In a block**: explain the concept, the approach and the alternatives you rejected before writing code. Write code in small steps; show each step with a plain-language explanation of what it does and why. Run its tests, then stop for the owner's review before committing.
 - **Ask first for**: anything outside the block plan, plan changes, every commit, push, PR and merge, releases, and destructive git (force-push, `reset --hard`, `clean`, history rewrite).
 - **Review**: every AI-authored change is reviewed by an agent that did not write it: a fresh-context `reviewer`, plus a cross-agent review (another harness or model family). At most 3 rounds, then stop and bring the open findings and options. Reviewed plan tasks merge locally into `plan/{slug}`; each plan ships as one PR.

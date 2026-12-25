@@ -12,7 +12,7 @@ Context: wireless debugging, adb pair, adb connect, mDNS, dns-sd, logcat, scrcpy
 
 The glasses take the phone's only USB-C port (DisplayPort video plus USB data for the SDK, Eye camera and microphones), so the Mac reaches the phone over **wireless adb**. XREAL "strongly recommend[s]" Wi-Fi adb for this reason ([XREAL Getting Started](https://docs.xreal.com/Getting%20Started%20with%20XREAL%20SDK)). Status on this project's phone (Galaxy S25 SM-S931U1, Android 17 / One UI 9): pairing from macOS and mDNS discovery **worked** on 2026-12-23. XREAL's sample scenes ran on the glasses on 2026-12-23/24 with the Android 17 workarounds in [DEV_SETUP section 8a](../../../DEV_SETUP.md#8a-android-17-and-xreal).
 
-Agent rules for everything below: read-only commands (`devices`, `logcat`, `getprop`, `dumpsys`, `mdns`) are fine; installs, permission grants, settings, forwards, pulls, screen capture and anything that restarts adbd need the user's OK (root `AGENTS.md`, constraint 12). Agents never view screen or camera images (constraint 3).
+Agent rules for everything below: read-only commands (`devices`, `logcat`, `getprop`, `dumpsys`, `mdns`) are fine; installs, permission grants, settings, forwards, pulls, screen capture and anything that restarts adbd need the user's OK (root `AGENTS.md`, constraint 12). Agents view screen or camera images only with the owner's permission for that case, and never images that include non-consenting bystanders (constraint 3).
 
 ## One-time phone setup (user)
 
@@ -58,7 +58,7 @@ Never log recognized speech at verbose levels in builds that run near other peop
 
 ## Seeing the phone screen (human only)
 
-With glasses on, the phone screen must stay on and the app in the foreground (Multi Resume is disabled), so prompts appear on the phone. Options for the human: glance under the glasses; **scrcpy**, which mirrors and controls a device "connected via USB or TCP/IP" ([scrcpy](https://github.com/Genymobile/scrcpy)); or Android Studio Device Mirroring. Over TCP/IP scrcpy's `--stay-awake` has no effect, `--screen-off-timeout=<s>` does ([scrcpy device options](https://github.com/Genymobile/scrcpy/blob/master/doc/device.md)). Avoid `--turn-screen-off`: one report says turning the phone screen off also turns off the glasses (unverified for XREAL on Samsung). In the app, keep the screen awake in development builds (`Screen.sleepTimeout = SleepTimeout.NeverSleep`). Agents do not start scrcpy or capture the screen without asking, and never read the frames.
+With glasses on, the phone screen must stay on and the app in the foreground (Multi Resume is disabled), so prompts appear on the phone. Options for the human: glance under the glasses; **scrcpy**, which mirrors and controls a device "connected via USB or TCP/IP" ([scrcpy](https://github.com/Genymobile/scrcpy)); or Android Studio Device Mirroring. Over TCP/IP scrcpy's `--stay-awake` has no effect, `--screen-off-timeout=<s>` does ([scrcpy device options](https://github.com/Genymobile/scrcpy/blob/master/doc/device.md)). Avoid `--turn-screen-off`: one report says turning the phone screen off also turns off the glasses (unverified for XREAL on Samsung). In the app, keep the screen awake in development builds (`Screen.sleepTimeout = SleepTimeout.NeverSleep`). Agents do not start scrcpy or capture the screen without asking, and read frames only with the owner's per-case permission.
 
 ## Unity Profiler and debugger
 
