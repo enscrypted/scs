@@ -121,7 +121,7 @@ Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts 
 | `IBootstrapSceneContributor`, `BootstrapSceneContext` (add objects to the Bootstrap scene) | `SCS.Editor/Build/` | phase-1/task-02-build-and-deploy |
 | `IPermissionGate`, `PermissionRequirements`, `XrealSettingsSetup.ManifestPermissions` (request and declare permissions) | `SCS.Core/Permissions/`, `SCS.XREAL.Editor` | phase-3/task-05-permissions-and-lifecycle |
 | `AppStateMachine`, `AppState` | `SCS.Core/App/` | phase-3/task-05-permissions-and-lifecycle |
-| `AppStateHost` (read-only current app state + main-thread `Changed`, written only by `AppController`; lower assemblies wait on `Running` through it) | `SCS.Core/App/` | phase-3/task-05-permissions-and-lifecycle |
+| `AppStateHost` (read-only current app state + main-thread `Changed`; single writer `AppController` enforced by a `ClaimWriter()` token; lower assemblies wait on `Running` through it) | `SCS.Core/App/` | phase-3/task-05-permissions-and-lifecycle |
 | Direct package declarations `com.unity.xr.core-utils` 2.6.0, `com.unity.xr.management` 4.6.1 (SDK-less clones still resolve them) | `Packages/manifest.json` | phase-1/task-02-build-and-deploy |
 | `XrealSessionState` (is the XREAL session up?) | `SCS.XREAL/Session/` | phase-3/task-05-permissions-and-lifecycle |
 | Assembly references: `SCS.Editor` → `SCS.Core`, `SCS.Runtime` (task-04); `SCS.Runtime` → gated `SCS.XREAL`, `Unity.XR.Management` with `versionDefines` → `SCS_XREAL` (task-05); `SCS.XREAL` → `SCS.Core` (task-05) | `.asmdef` files | Later plans must not re-add these references |
@@ -155,6 +155,7 @@ Plan branch: `plan/foundations`, cut from `origin/master` when this plan starts 
 | 2026-12-24 | `AppStateHost` in `SCS.Core` exposes the app state to `SCS.XREAL`/`SCS.Android`/`SCS.Replay` dev drivers | They may reference `SCS.Core` only; without it they would need a forbidden `SCS.Runtime` reference (planning review round 3) |
 | 2026-12-24 | task-02 declares `com.unity.xr.core-utils` and `com.unity.xr.management` directly at their locked versions, with license rows | Both arrive today only through the gitignored XREAL package, so an SDK-less clone would not compile; `xr.management` is declared in phase 1 because `Packages/*` and `RESEARCH.md` belong to task-06 in phase 3 (planning review round 3) |
 | 2026-12-24 | Owner approved the generated-artifact exception: gitignored generated build artifacts (`SCS-Unity-Project/Assets/Scenes/`, `SCS-Unity-Project/Assets/SCS/Generated/`) are allowed; root AGENTS.md constraint 6 says so | Generated scenes and build info are rebuilt by the build script and never merged by hand; task-01's `SCS-Unity-Project/AGENTS.md` note only points to the rule |
+| 2026-12-24 | Round-4 review: `AppStateHost`'s single writer is enforced by a `ClaimWriter()` token held by `AppController` (second claim throws, internal test reset), not only by convention | Claude round-4 note (cross-assembly writer could not otherwise be restricted) |
 
 ## Risks
 

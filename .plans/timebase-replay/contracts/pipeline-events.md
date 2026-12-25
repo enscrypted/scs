@@ -35,10 +35,9 @@ interface EventFileHeader {
   started_ns: number;          // clock value when the file was opened
   session_kind: "live" | "replay" | "synthetic";  // SessionContext.SessionKind; "replay" set by SessionContext.BeginReplay
   replay_of?: string;          // replay only: session_id of the recorded session being replayed (the file lives in its events/replay-NNN/)
-  models: { id: string; version: string; sha256: string }[];  // SessionContext.Models, set via SetModels by the composition root
-                               // (captions-anchoring task-05-m1-pipeline-wiring, from ModelProvisioner/ModelStamp); [] if none loaded;
-                               // the source of the "model" field reports need (AGENTS.md constraint 2)
 }
+// Model metadata is NOT in the header: the header is written at session start, before models are provisioned.
+// It arrives as an `app/models` event (table below) when SessionContext.SetModels is called.
 
 /** Every other line. */
 interface PipelineEvent {
@@ -70,6 +69,7 @@ type Stage =
 |---|---|---|---|
 | app | `session_start` / `session_end` | clock at the event | `reason` |
 | app | `marker` | clock at the event | `label` (owner-entered protocol marker, e.g. "turn 3") |
+| app | `models` | clock at the event | `models`: array of `{id, version, sha256}` (from `SessionContext.SetModels`, called by the composition root `captions-anchoring` `task-05-m1-pipeline-wiring` after `ModelProvisioner` finishes, or by `M1ReplayRunner`); re-emitted if the set changes. The source of the "model" metadata reports need (AGENTS.md constraint 2): a measurement session (live or replay) without an `app/models` event is rejected by `m1-evaluation` `task-01-metrics-scripts` |
 | audio | `vad_start` / `vad_end` | first/last sample of the speech region | `level_dbfs` |
 | audio | `chunk_gap` | expected time of the missing samples | `missing_samples` |
 | asr | `partial` | first audio sample of the segment | `words` (count), `text_len`, `text` (only if `text_allowed`), `stable_prefix_words`, `revision` (transcript segment revision) |
@@ -165,6 +165,7 @@ All `Assets/` paths are relative to `SCS-Unity-Project/`. Every producer emits t
 | 2026-12-24 | Final planning pass: header gains `session_kind`, `replay_of`, `models`; replay runs write to `events/replay-NNN/` in the recorded session (session-format contract); `caption/anchor` coordinates are tracking space | Review round 3 findings | m1-evaluation task-01-metrics-scripts, captions-anchoring task-02/task-05 | planning review |
 | 2026-12-24 | Planning review round 2: `seq` assigned at the emit attempt so gaps equal drops; one meaning for `revision` plus `decision_seq`; `coasting` track state; `AsrLoadSampler` as a `perf/*` producer with a `source` key; release builds off by default; pulls via `pull-session.sh --events-only` | Review round 2 findings | all producers and the consumer | planning review |
 | 2026-12-24 | Owner decisions: `association/decision` placement gains `hidden` with reason `wearer` (confident wearer speech hidden; doubtful wearer speech stays `panel` with `own_voice_suspected`); requirement 10 changed: event log compiled out of release builds (dev builds only), release example replaced | Owner: design for self-speaker recognition and hiding without dropping real speech; release APK carries no event log | `captions-anchoring` `task-04-association-v1` (emits `hidden`), `m1-evaluation` `task-01-metrics-scripts` (scores `wearer_hidden` / `real_speech_hidden`), `phase-4/task-08-pipeline-event-log` (dev-only host) | owner |
+| 2026-12-24 | Round-4 review: `models` moved from the header to a new `app/models` event emitted on `SessionContext.SetModels` (the header is written before provisioning); reports reject measurement sessions without it | Codex round-4 finding | m1-evaluation task-01, captions-anchoring task-05 | owner (planning) |
 
 ---
 

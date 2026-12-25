@@ -36,7 +36,7 @@ Extend the M1 vision pipeline from one speaker to two or three: measure multi-fa
 - A replay suite of scripted multi-speaker sessions (consenting participants) with canonical labels
 
 ### Out of Scope
-- Face recognition, face embeddings or any identity across sessions — product rule and privacy (constraint 3); SCS never identifies people (ROADMAP section 1)
+- Face recognition, face embeddings or any identity across sessions — product rule and privacy (constraint 3); SCS never identifies people (ROADMAP section 1) and captions stay anonymous: no names and no profiles of other people (owner decision 2026-12-24)
 - Fusion and attribution decisions — `association-v2`
 - Voice-based continuity — `voice-continuity`
 - More than three simultaneous speakers — beyond the M2 target; revisit after the demo

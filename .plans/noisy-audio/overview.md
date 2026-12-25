@@ -36,13 +36,13 @@ Build the noise test rig and the public-recording policy, characterise input pat
 
 ### Out of Scope
 - Beamforming or source separation from the glasses' channels — gate 4 showed no independent channels; revisit only if the phone probe finds usable channels (then a new plan)
-- Buying or integrating an external microphone — an owner decision after `phase-4/task-09-hall-audio-evaluation`; a peripheral would be its own plan
+- Integrating an external microphone into the product — the product stays glasses-only (D-noisy-audio-1). A demo-only peripheral, if the evidence shows it is necessary, is set up in `demo-readiness`, not here
 - Target selection — `focus-mode`
 - Cloud enhancement of any kind — constraint 1
 
 ## Kill Criteria (provisional)
 
-- If no input path and denoiser combination brings WER on the rig at the owner-set hall SNR below the owner-set M3 threshold (both recorded before measuring), on-device glasses audio is insufficient: stop the integration blocks and bring the external-microphone decision (D-noisy-audio-1) to the owner with the measurements.
+- If no input path and denoiser combination brings WER on the rig at the owner-set hall SNR below the owner-set M3 threshold (both recorded before measuring), on-device glasses audio is insufficient for the hall: stop the integration blocks and hand the measurements to `demo-readiness`, which may use a demo-only external microphone under D-noisy-audio-1 (the product stays glasses-only).
 - If the best denoiser cannot run in real time on the S25 CPU alongside the full pipeline (input queue grows without bound, as measured by `asr/queue`), do not integrate it on the CPU; record the result and consider the NPU track (`npu-acceleration`).
 - If the public-recording policy (D12) is not signed off, no block that records in a public space may run; rig work uses consenting participants and licensed playback only.
 
@@ -84,7 +84,7 @@ Build the noise test rig and the public-recording policy, characterise input pat
 
 - **D12** (roadmap): public-space recording policy — decided in `phase-1/task-01-public-recording-policy` with the owner, before any hall recording.
 - **D13** (roadmap): XREAL terms — gates `phase-2/task-06-xreal-audio-modes-exploration`.
-- **D-noisy-audio-1**: external microphone for M3 — options: glasses audio only, phone built-in mics, an external microphone (a new plan). Owner decides from `phase-4/task-09-hall-audio-evaluation`.
+- **D-noisy-audio-1**: external microphone — decided by the owner on 2026-12-24: the product stays glasses-only; for the demo only, an external peripheral may be added if `phase-4/task-09-hall-audio-evaluation` shows the glasses audio cannot serve the hall segment, and the demo description says openly that crowded spaces are not yet solved glasses-only. This plan supplies the evidence; `demo-readiness` applies it.
 - **D-noisy-audio-2**: denoiser — none, GTCRN, DPDFNet or RNNoise — decided in `phase-2/task-07-denoiser-benchmark` from measured WER gain, latency and real-time factor.
 - **D-noisy-audio-3**: default input preset and effects on the glasses input — decided in `phase-2/task-03-input-path-characterization`.
 
@@ -129,6 +129,7 @@ Build the noise test rig and the public-recording policy, characterise input pat
 
 | Date | Decision | Reason |
 |------|----------|--------|
+| 2026-12-24 | External microphone (D-noisy-audio-1): product glasses-only; demo-only peripheral if the hall evidence shows it is needed, stated openly | Owner answer 2026-12-24 |
 | 2026-12-24 | No directional processing of the glasses channels | Gate 4: the two channels are identical for speech |
 | 2026-12-24 | Public recording waits for a signed policy (D12) | AGENTS.md constraint 3; bystander privacy |
 | 2026-12-24 | Phases restructured so no block depends on a sibling in its own phase (outline review): denoiser benchmark and XREAL-mode exploration depend only on the rig; preset re-check moves to the evaluation | Harness phase rule and the 4-phase cap |

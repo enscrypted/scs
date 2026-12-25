@@ -33,7 +33,7 @@ Camera, audio and XR all depend on permissions and on the glasses being present.
   - `SCS.Core/Permissions/IPermissionGate.cs`: `PermissionState GetState(string androidPermission)` (`Unknown`, `Granted`, `Denied`, `DeniedPermanently`) and an event-free poll model (`bool TryGetChange(out PermissionChange change)`, drained by the controller on the main thread).
   - `SCS.Core/Permissions/PermissionRequirements.cs`: a registry. `PermissionRequirements.Register(string androidPermission, int order, string reason, bool requiredForRunning)`; CAMERA is registered by this block with `order` 0 so it is always requested first. A feature registers its permission from its own composition code in `SCS.Runtime` before `AppController` starts requesting.
   - The manifest side: one added entry in `XrealSettingsSetup.ManifestPermissions` (the later plan owns that one-line edit and calls it out).
-  - `SCS.Core/App/AppStateHost.cs` (planning review round 3): an engine-free holder of the current app state, `AppStateHost.Current` (an `AppState`) plus a `Changed` event raised on the main thread. Only `AppController` writes it. Dev drivers and probes in `SCS.XREAL`, `SCS.Android` and `SCS.Replay`, which may reference `SCS.Core` only, wait for `AppStateHost.Current == AppState.Running` instead of reaching into `SCS.Runtime` (first consumers: `timebase-replay` `phase-2/task-03-clock-domain-probe`, `phase-3/task-05-xreal-device-sources`, `phase-4/task-07-session-recorder`; `audio-capture` `task-01-android-audio-capture`).
+  - `SCS.Core/App/AppStateHost.cs` (planning review round 3): an engine-free holder of the current app state, `AppStateHost.Current` (an `AppState`) plus a `Changed` event raised on the main thread. Only `AppController` writes it, and that is enforced, not just a convention: the setter is not public; `AppStateHost.ClaimWriter()` hands out a single `AppStateWriter` token (a second claim throws), `AppController` claims it at startup and sets the state only through it, and tests use an internal reset hook (the `[assembly: InternalsVisibleTo("SCS.Tests.EditMode")]` attribute sits in `AppStateHost.cs` itself, so no shared `AssemblyInfo` file is touched). Dev drivers and probes in `SCS.XREAL`, `SCS.Android` and `SCS.Replay`, which may reference `SCS.Core` only, wait for `AppStateHost.Current == AppState.Running` instead of reaching into `SCS.Runtime` (first consumers: `timebase-replay` `phase-2/task-03-clock-domain-probe`, `phase-3/task-05-xreal-device-sources`, `phase-4/task-07-session-recorder`; `audio-capture` `task-01-android-audio-capture`).
   - Interfaces and the registry live in `SCS.Core` so `SCS.Android` (implementation), `SCS.XREAL` and `SCS.Runtime` can all use them without breaking the reference direction (ROADMAP section 2).
 - Who triggers the USB prompt: the XREAL SDK, when the RGB camera starts. The frame source arrives in `timebase-replay` `phase-3/task-05-xreal-device-sources`. To verify the order here, add a **dev-only permission check toggle** that starts and stops `XREALRGBCameraTexture` capture once CAMERA is granted, then logs the result. It never reads, stores or displays frames. Remove it, or keep it dev-only, as the owner prefers.
 - Glasses presence: the XR loader state (`XRGeneralSettings.Instance.Manager.isInitializationComplete`, `activeLoader is XREALXRLoader`, as in `LensDimmingReset`), and any XREAL callbacks for glasses connection. Read `XREALCallbackHandler` in the local package to see which events exist (read only, never copy). Record exactly what the SDK reports on unplug/replug, because the behavior is unknown.
@@ -52,7 +52,7 @@ Camera, audio and XR all depend on permissions and on the glasses being present.
 
 **In**:
 - `AppStateMachine` in Core with tests.
-- `AppStateHost` in Core (current state + main-thread `Changed` event, written only by `AppController`) with tests.
+- `AppStateHost` in Core (current state + main-thread `Changed` event; single writer enforced by the `ClaimWriter()` token that `AppController` holds) with tests.
 - `AppController` in Runtime.
 - `IPermissionGate` and the `PermissionRequirements` registry in `SCS.Core`; `PermissionGate` implementation in `SCS.Android` (with an Editor stub); the documented API for later plans.
 - The `XrealSettingsSetup` CAMERA entry.
@@ -73,8 +73,8 @@ Paths in this table are repo-relative. Short paths starting with `Assets/`, `Pac
 | File | Action | Notes |
 |------|--------|-------|
 | `SCS-Unity-Project/Assets/SCS/Core/App/AppState.cs`, `AppEvent.cs`, `AppStateMachine.cs` | create | Pure transitions; events in, state + reason out |
-| `SCS-Unity-Project/Assets/SCS/Core/App/AppStateHost.cs` | create | Static `Current` + `Changed` (raised on the main thread); single writer `AppController`; engine-free so lower assemblies can read it |
-| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/App/AppStateHostTests.cs` | create | Initial state, change notification, no event when the state is unchanged, reset between tests |
+| `SCS-Unity-Project/Assets/SCS/Core/App/AppStateHost.cs` | create | Static `Current` + `Changed` (raised on the main thread); single writer enforced by `ClaimWriter()` → `AppStateWriter` token (second claim throws; internal test reset); engine-free so lower assemblies can read it |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/App/AppStateHostTests.cs` | create | Initial state, change notification, no event when the state is unchanged, a second `ClaimWriter()` throws, reset between tests |
 | `SCS-Unity-Project/Assets/SCS/Core/Permissions/IPermissionGate.cs`, `PermissionState.cs`, `PermissionRequirements.cs` | create | Public API for later plans (Context); engine-free |
 | `SCS-Unity-Project/Assets/SCS/Android/Permissions/PermissionGate.cs` | create | Implements `IPermissionGate`: requests registered permissions in `order` via Unity `Permission` callbacks, queues results for the main thread; Editor stub always granted |
 | `SCS-Unity-Project/Assets/SCS/Runtime/App/AppController.cs` | create | Feeds the machine from Unity callbacks, loader state, gate results; logs `SCS.App` |
@@ -120,7 +120,7 @@ Fresh install (owner OK; no `-g`), then run the dialog sequence. Record: dialog 
 ## Testing
 
 - [ ] `AppStateMachineTests` (EditMode): every valid and invalid transition → "Permissions and lifecycle"
-- [ ] `AppStateHostTests` (EditMode): `Current` follows the controller's transitions; `Changed` fires once per real change
+- [ ] `AppStateHostTests` (EditMode): `Current` follows the controller's transitions; `Changed` fires once per real change; only the claimed writer token can set the state and a second claim throws
 - [ ] `AppControllerTests` (PlayMode) with fakes
 - [ ] `run-tests.sh EditMode` / `PlayMode` PASS (total > 0)
 - [ ] Device: logcat shows CAMERA granted before the USB prompt; the state sequence for each observed case is recorded (rung 4)
@@ -140,7 +140,7 @@ Fresh install (owner OK; no `-g`), then run the dialog sequence. Record: dialog 
 - [ ] Invalid transitions are logged and ignored, never thrown into Unity's loop
 - [ ] The camera check never reads, stores or shows frames, and exists only in dev builds
 - [ ] All settings changes went through `XrealSettingsSetup` and are called out
-- [ ] `AppStateHost` has exactly one writer (`AppController`) and no Unity types
+- [ ] `AppStateHost` has exactly one writer (`AppController`, holding the `ClaimWriter()` token; enforced by a test) and no Unity types
 - [ ] The permission API (`IPermissionGate`, `PermissionRequirements`, `XrealSettingsSetup.ManifestPermissions`) and `AppStateHost` are documented in the KB for later plans, and `SCS.XREAL`/`SCS.Android` reference only `SCS.Core`
 - Questions you should be able to answer:
   - Why must CAMERA be granted before the USB permission, and who triggers each dialog?

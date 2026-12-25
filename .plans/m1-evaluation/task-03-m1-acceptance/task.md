@@ -32,7 +32,7 @@ This block closes M1 (ROADMAP section 1): captions anchored to one visible speak
 - The pipeline under test: `captions-anchoring` `task-05-m1-pipeline-wiring` (end-to-end wiring), with association v1 (`captions-anchoring` `task-04-association-v1`) including the own-voice heuristic.
 - Ground-truth format: the canonical `labels.csv` (ROADMAP convention 3, defined in the [`session-format` contract](../../timebase-replay/contracts/session-format.md)): `speaker` (`p1`, `wearer`, `offscreen`), `start_ns`, `end_ns`, `script_ref`/`text`, `speaker_static`, `notes`. No other label format.
 - **Record mode vs pipeline mode (ROADMAP convention 13).** Sensor sources are single-consumer, so a session is either recorded (record mode: the recorder drains the sources) or live (pipeline mode: the caption pipeline drains them), never both. The recorder also writes frames and audio, which perturbs latency and thermals. Latency and thermal distributions therefore come **only from live pipeline-mode sessions**; recorded sessions are replayed through the pipeline and feed **only replay metrics** (WER, placement outcomes, jitter, and the VAD onset bias) computed from their labels. Every results row names which kind of session it came from.
-- **Live latency reference (ROADMAP convention 14).** Live sessions have no labels and no reference text, so their latency is the named proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)", with no usefulness check; reference-checked first useful text comes only from labelled replay. The VAD onset bias, measured on the labelled recorded sessions in replay (task-01), is reported beside every live-latency figure. The thresholds in the protocol say whether they apply to VAD-referenced live latency, to labelled replay latency, or to both.
+- **Live latency reference (ROADMAP convention 14).** Device latency comes only from device runs (AGENTS.md constraint 2). Ordinary live sessions have no reference text, so they report the named proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)". Consented live eval sessions of scripted speech (`eval_session` on, so text is allowed) add reference-checked first-useful-text and stable-text latency by matching partials and finals to the script's `script_ref` lines, with the onset from `audio/vad_start` plus the bias. The VAD onset bias, measured on the labelled recorded sessions in replay (task-01), is reported beside every live-latency figure. Latency computed from `M1ReplayRunner` replays is a host (Editor/Mac) diagnostic only and never counts toward pass/fail.
 - **Markers.** `app/marker` events come from the dev marker input delivered by `timebase-replay` `phase-4/task-08-pipeline-event-log`.
 - Ground truth (owner choice, 2026-12-24): scripted speech plus hand-labelled short clips. One consenting speaker reads scripts, and the wearer reads some turns too (own-voice cases).
 - Recording: the dev-build recorder from `timebase-replay` `phase-4/task-07-session-recorder` (with the audio track from `audio-capture` `task-05-audio-recording-and-av-sync`), consenting participants only, stored outside git (dev-drive `recordings/`). Agents open captured media only with the owner's per-case permission (AGENTS.md constraint 3); metrics come from text (event logs) by default.
@@ -53,7 +53,7 @@ This block closes M1 (ROADMAP section 1): captions anchored to one visible speak
 
 ### In
 - `docs/measurements/m1-protocol.md`: conditions, scripts, wearer turns, face-leaving-frame segments, session length, sample counts, thresholds, analysis rules
-- Recorded sessions (record mode; for labelling, replay metrics and the VAD onset bias) and live pipeline-mode sessions with the recorder off (for latency and thermal metrics and the on-device judgement)
+- Recorded sessions (record mode; for labelling, replay metrics and the VAD onset bias) and live pipeline-mode sessions with the recorder off (for latency and thermal metrics and the on-device judgement), including consented live eval sessions of scripted speech for reference-checked latency
 - Labelling of short clips in the canonical `labels.csv`
 - Running `m1-report`, the soak run (task-02 procedure), and the airplane-mode check
 - The owner's rung-5 judgement (readability, anchoring stability, panel behaviour), recorded as structured notes
@@ -99,7 +99,7 @@ Explain why thresholds come first. Draft `m1-protocol.md` covering:
   - pauses
 - **Session length**: chosen from observed conversational use; the soak run uses at least this length.
 - **Sample counts**: utterances per condition, at least the plan kill criterion 2 minimum.
-- **Recorded sessions** (record mode) for labelling, replay metrics (WER, placement, jitter) and the VAD onset bias vs **live pipeline-mode sessions with the recorder off** for latency (from `audio/vad_start`, with the VAD bias stated) and thermal distributions and the on-device judgement. Each results row states its session kind.
+- **Recorded sessions** (record mode) for labelling, replay metrics (WER, placement, jitter) and the VAD onset bias vs **live pipeline-mode sessions with the recorder off** for latency (from `audio/vad_start`, with the VAD bias stated; reference-checked in consented live eval sessions) and thermal distributions and the on-device judgement. Each results row states its session kind, `build_type` and script-debugging state.
 - **Minimum labelled utterances** for the VAD onset bias (owner-set in task-01), so the recorded sessions are planned to reach it.
 - **Airplane-mode** session.
 
@@ -107,11 +107,11 @@ Show the draft and discuss the alternatives the owner rejects, for example a TV 
 
 ### Step 2: Owner sets the thresholds
 The owner fills the thresholds table:
-- reference-checked first-useful-text latency from labelled replay (median and tail limits), and separately a limit for the live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)" if the owner wants one (live runs carry no reference text, so usefulness is judged only in replay);
+- reference-checked first-useful-text latency from consented live eval sessions on the device (median and tail limits), and separately a limit for the live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)" if the owner wants one; replay latency is never thresholded (host diagnostic);
 - stable-text latency (same choice);
 - WER ceiling for the quiet room;
 - maximum wrong placements (including wearer-speech misplacement);
-- maximum `real_speech_hidden` rate (real speech wrongly hidden as wearer speech; owner decision OD2: the hiding policy must not drop others' speech) and the minimum useful share of wearer speech hidden;
+- maximum `real_speech_hidden` rate (real speech wrongly hidden as wearer speech; owner decision D17: the hiding policy must not drop others' speech) and the minimum useful share of wearer speech hidden;
 - minimum anchored share when the speaker is visible and speaking;
 - frame-stability limit (anchor jitter);
 - thermal condition at the end of the session;
@@ -145,7 +145,7 @@ Compare frame-time median and tail and first-partial latency; a difference above
 Then run the soak procedure (task-02) for at least the protocol session length with the full pipeline, and one airplane-mode session (constraint 1). Record both with metadata.
 
 ### Step 7: Compute and compare
-Run `tools/eval/.venv/bin/python -m scs_eval m1-report` on the replayed recorded sessions (replay metrics and VAD onset bias) and the live sessions (the named live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)" and thermal metrics), writing `docs/measurements/m1-results-{date}.md`. Fill in the results file: distributions per condition and session kind, the VAD onset bias beside every live-latency figure, the five placement outcomes, drop/gap and `unmapped` counts, the comparison against each pre-set threshold (pass/fail per row, n shown), the owner's judgement, and an honest "not measured" for anything missing. Show it to the owner. Explain any failing row in terms of the events, for example where the latency tail comes from (which stage, or thermal state).
+Run `tools/eval/.venv/bin/python -m scs_eval m1-report` on the replayed recorded sessions (replay metrics and VAD onset bias) and the live sessions (the named live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)", reference-checked latency from the consented live eval sessions, and thermal metrics), writing `docs/measurements/m1-results-{date}.md`. Fill in the results file: distributions per condition and session kind, the VAD onset bias beside every live-latency figure, the seven placement outcomes (including `wearer_hidden` and `real_speech_hidden`), any replay latency marked as a host diagnostic, drop/gap and `unmapped` counts, the comparison against each pre-set threshold (pass/fail per row, n shown), the owner's judgement, and an honest "not measured" for anything missing. Show it to the owner. Explain any failing row in terms of the events, for example where the latency tail comes from (which stage, or thermal state).
 
 ### Step 8: Decision and follow-ups
 With the owner: is M1 done? If yes, update TODO.md and the README status, using only claims the results support. If no, file defects against the owning plans (`add-defect`) or record the open gaps for re-runs. Either way, list the findings that feed M2 planning (decision D10: association approach) in the results file.
@@ -154,9 +154,9 @@ With the owner: is M1 done? If yes, update TODO.md and the README status, using 
 
 - [ ] Protocol committed before measurement (git history shows its commit precedes the results commit)
 - [ ] `m1-report` runs on every session; reports refuse incomplete metadata
-- [ ] Latency and thermal rows come only from live pipeline-mode sessions, with the VAD onset bias stated beside every live-latency row; replay-metric rows and the VAD bias only from recorded sessions (checked against the session manifests)
+- [ ] Latency and thermal rows come only from live pipeline-mode device sessions (reference-checked latency from consented live eval sessions), with the VAD onset bias stated beside every live-latency row and `build_type`/script-debugging state on every row; no replay latency in pass/fail; replay-metric rows and the VAD bias only from recorded sessions (checked against the session manifests)
 - [ ] Kill criterion 2 checked: labelled utterance count ≥ the owner-set minimum
-- [ ] Every recorded session has a replay `events/replay-NNN/` directory produced by `M1ReplayRunner` (exit code 0, header `session_kind: replay`, `models` present) before any replay metric is computed
+- [ ] Every recorded session has a replay `events/replay-NNN/` directory produced by `M1ReplayRunner` (exit code 0, header `session_kind: replay`, an `app/models` event present) before any replay metric is computed
 - [ ] Full-pipeline overhead A/B (event logging; sampler on first-partial latency) recorded and within the owner's tolerances before the soak (plan kill criterion 3)
 - [ ] Airplane-mode session completes with the glasses attached (constraint 1)
 - [ ] Rung 5: owner judgement recorded for every live session

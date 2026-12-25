@@ -18,7 +18,7 @@
 
 **Before**: Association v1 (`captions-anchoring` `task-04-association-v1`) decides anchor-or-panel for one visible speaker and abstains whenever more than one confirmed face is visible (`multiple_faces`). Room conversation with two or three people therefore lands almost entirely in the panel.
 **After**: Each ASR segment is attributed to one of several visible tracks, or to the panel with a reason (unknown, off-screen, wearer, overlap, low confidence), using timing, per-track visual activity, track confidence and the voice-continuity cue, with wrong-person attributions measured separately from transcription errors.
-**Measure**: The placement outcomes per final segment (correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor, plus `wearer_hidden` (correct) and `real_speech_hidden` (error) from owner decision OD2; same categories as M1) on scripted 2–3 speaker sessions, the wrong-person rate at the owner's chosen coverage, and a precision/coverage curve; overlap handling outcomes. Read in `docs/measurements/association-v2-{date}.md` and in `m2-evaluation`.
+**Measure**: The placement outcomes per final segment (correct anchor, wrong anchor, wearer anchored, correct abstain, missed anchor, plus `wearer_hidden` (correct) and `real_speech_hidden` (error) from owner decision D17; same categories as M1) on scripted 2–3 speaker sessions, the wrong-person rate at the owner's chosen coverage, and a precision/coverage curve; overlap handling outcomes. Read in `docs/measurements/association-v2-{date}.md` and in `m2-evaluation`.
 **Hypothesis**: Comparing evidence across candidates (who is visibly speaking, whether the voice changed) and abstaining when the best candidate is not clearly ahead keeps wrong-person captions rare while anchoring most clear turns.
 
 ## Objective
@@ -33,14 +33,15 @@ Use M1's measured error patterns to choose the M2 association approach (D10), bu
 - Fusion model (D10) with calibrated confidence and abstain thresholds chosen on a precision/coverage curve
 - Overlapping speech policy
 - Safeguards: hysteresis across speakers, minimum dwell, rules for partial-to-final changes
-- The correction hook (a dev-mode tuning and evaluation tool, owner decision OD4): `ICorrectionSink` interface and the `caption/correction` and `caption/dismiss` event schema (added through the pipeline-events change protocol, owned by this plan), tested with injected corrections; `caption-ux-room` implements the UI side and calls the hook
+- The correction hook (a dev-mode tuning and evaluation tool, owner decision D19): `ICorrectionSink` interface and the `caption/correction` and `caption/dismiss` event schema (added through the pipeline-events change protocol, owned by this plan), tested with injected corrections; `caption-ux-room` implements the UI side and calls the hook
 - Additive `association/decision` reason values and keys
 
 ### Out of Scope
+- Speaker names or identities — captions stay anonymous (owner decision 2026-12-24): tracks are positional (p1, p2, …), never named; the wearer's own opt-in voice profile (D17, `voice-continuity`) is the only stored profile
 - Head-aim target selection — `focus-mode` (M3)
 - Source separation — later research
 - Rendering several captions — `caption-ux-room`
-- Learning from corrections online — later. Corrections are a dev-mode tuning and evaluation tool (owner decision OD4), not a user feature; they are logged for offline analysis only
+- Learning from corrections online — later. Corrections are a dev-mode tuning and evaluation tool (owner decision D19), not a user feature; they are logged for offline analysis only
 
 ## Kill Criteria (provisional)
 
@@ -104,7 +105,7 @@ Use M1's measured error patterns to choose the M2 association approach (D10), bu
 
 - Is the labelled set large enough to fit a model without overfitting? — provisional: keep the model tiny (few coefficients), hold out sessions, and prefer rules if the gain is not clear
 - Should off-screen speech (labelled `offscreen`) ever be attributed? — provisional: never; panel with "off-screen" only when there is evidence nobody visible is speaking
-- How should the wearer's own speech be shown? — decided (OD2, 2026-12-24): hide confident wearer speech (placement `hidden`, reason `wearer`) and send doubtful cases to the panel labelled as possibly the wearer. Multi-speaker fusion carries this forward: the M1 heuristic cues plus, when available, the enrolled-wearer cue from `voice-continuity` `task-06-wearer-voice-enrollment`; thresholds tuned so `real_speech_hidden` stays under an owner-set rate
+- How should the wearer's own speech be shown? — decided (D17, 2026-12-24): hide confident wearer speech (placement `hidden`, reason `wearer`) and send doubtful cases to the panel labelled as possibly the wearer. Multi-speaker fusion carries this forward: the M1 heuristic cues plus, when available, the enrolled-wearer cue from `voice-continuity` `task-06-wearer-voice-enrollment`; thresholds tuned so `real_speech_hidden` stays under an owner-set rate
 
 ## Risks
 

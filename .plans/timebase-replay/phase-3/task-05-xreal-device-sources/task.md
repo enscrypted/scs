@@ -42,7 +42,7 @@ This is where real glasses data enters SCS through the interfaces that replay al
 - CAMERA permission must be granted before the USB permission; `foundations` `phase-3/task-05-permissions-and-lifecycle` owns the permission flow — this block assumes it.
 - Debug HUD and `ScsLog` from `foundations` `phase-2/task-04-logging-and-session-info`: `ScsLog` is the logging facade in `SCS.Core`; HUD lines are registered through the `HudLines` registry in `SCS.Core` (ROADMAP convention 8), so this assembly never references `SCS.Runtime`.
 - Assembly direction (ROADMAP section 2): `SCS.XREAL` references `SCS.Core` only (plus the XREAL and Unity XR packages). That reference is added by `foundations` `phase-3/task-05-permissions-and-lifecycle`; this block only confirms it.
-- Installation for the device run (ROADMAP convention 7): a dev-only `[RuntimeInitializeOnLoadMethod]` driver in `SCS.XREAL` (`XrealSensorsDevDriver`, compiled only with `DEVELOPMENT_BUILD`) creates both sources and the diagnostics once `AppStateHost.Current == Running` (`AppStateHost` in `SCS.Core/App/`, from `foundations` `phase-3/task-05-permissions-and-lifecycle`). In this block it drains them unconditionally (nothing else consumes them yet); phase-4/task-07-session-recorder later adds `SourceModeGate` and makes this driver stand down unless the gate is `Idle` (ROADMAP convention 13). So this block never edits the Bootstrap scene and does not need `SCS.Runtime`. The permanent owner of the sources is the composition root added later. Both sources take an `ITimeSource` in their constructor (default `ScsTime.Source`, task-01). They are created and owned by the composition root in `SCS.Runtime` (the recorder in task-07 now; the pipeline wiring in `captions-anchoring` `task-05-m1-pipeline-wiring` later), never by code in `SCS.Core`.
+- Installation for the device run (ROADMAP convention 7): a dev-only `[RuntimeInitializeOnLoadMethod]` driver in `SCS.XREAL` (`XrealSensorsDevDriver`, compiled only with `DEVELOPMENT_BUILD`) creates both sources and the diagnostics once `AppStateHost.Current == Running` (`AppStateHost` in `SCS.Core/App/`, from `foundations` `phase-3/task-05-permissions-and-lifecycle`). It registers both instances in the Core `SensorSourceRegistry` (this block) and is the **only drainer while the app is idle**: it drains each source once and publishes every sample to the registry's fan-out taps, so dev probes in other plans (`vision-face-tracking` `task-01-frame-preprocessing`'s `VisionTimingProbe`, `task-02-face-landmarker-bridge`'s `VisionDevDriver`) consume taps and never drain a source themselves (sources are single-consumer, `sensor-samples` requirement 8). In this block it drains unconditionally (nothing else consumes them yet); phase-4/task-07-session-recorder later adds `SourceModeGate` and makes this driver stop draining unless the gate is `Idle` (ROADMAP convention 13). Mode owners (the recorder in task-07, `M1Pipeline` in `captions-anchoring` `task-05-m1-pipeline-wiring`) take over the **same registered instances** after the driver has stopped draining; they never create a second frame source, because the SDK capture is already started. So this block never edits the Bootstrap scene and does not need `SCS.Runtime`. The permanent owner of the sources is the composition root added later. Both sources take an `ITimeSource` in their constructor (default `ScsTime.Source`, task-01). In dev builds the driver creates and registers them; the permanent creator in every build is the composition root (`captions-anchoring` `task-05-m1-pipeline-wiring`), which registers its instances in the same registry. Code in `SCS.Core` never creates a device source; it only holds the registry and the tap types.
 
 ## Before You Start
 
@@ -56,7 +56,8 @@ This is where real glasses data enters SCS through the interfaces that replay al
 ### In
 - `XrealPoseSource` (per-`Update` head pose as `predicted`, optionally pose-at-frame-time samples as `sensor` if validated)
 - `XrealFrameSource` (start/stop capture with `StartRGBCameraDataCapture`/`StopRGBCameraDataCapture`, poll with `TryGetRGBCameraFrame`/`TryAcquireLatestImage`, copy planes into pooled buffers, dispose the handle, map the native timestamp with `ClockMapper`, sequence and drop accounting from source-timestamp gaps, `TimeQuality`)
-- `XrealSensorsDevDriver` (dev builds only) that installs the sources and diagnostics for the device run
+- `XrealSensorsDevDriver` (dev builds only) that installs the sources and diagnostics for the device run, registers them in `SensorSourceRegistry` and publishes taps while it is the drainer
+- `SensorSourceRegistry` and `SampleTaps<T>` in `SCS.Core/Sources/` (frame and pose; like `audio-capture`'s `AudioSourceRegistry` and `AudioTaps`): register/get the current `IFrameSource`/`IPoseSource`, add/remove taps, a drainer `Publish(in sample)` that calls each tap synchronously before the drainer releases the sample (taps copy what they keep; no allocation, interface callbacks, no closures), and a `Drainer` claim so exactly one component drains at a time; EditMode tests
 - Conversions Unity ↔ `System.Numerics` in one helper
 - HUD lines (via `HudLines`): frame rate, pose rate, drops, mapping residual summary; periodic `ScsLog` stats line
 
@@ -74,6 +75,9 @@ This is where real glasses data enters SCS through the interfaces that replay al
 | `SCS-Unity-Project/Assets/SCS/XREAL/Runtime/Sensors/XrealSensorsDevDriver.cs` | create | `[RuntimeInitializeOnLoadMethod]` driver, `#if DEVELOPMENT_BUILD`; installs sources and diagnostics for device runs (ROADMAP convention 7) |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/XREAL/SCS.Tests.EditMode.XREAL.asmdef` | create | test assembly gated like `SCS.XREAL` (`versionDefines` on `com.xreal.xr` → `SCS_XREAL`, `defineConstraints` `SCS_XREAL` + `UNITY_INCLUDE_TESTS`); references `SCS.XREAL`, `SCS.Core` |
 | `SCS-Unity-Project/Assets/SCS/Tests/EditMode/XREAL/NumericsConversionsTests.cs` | create | conversion tests (need `UnityEngine` and `SCS.XREAL`, so they cannot live in an ungated test assembly) |
+| `SCS-Unity-Project/Assets/SCS/Core/Sources/SensorSourceRegistry.cs` | create | current frame/pose source instances, drainer claim, tap list (ROADMAP convention 13) |
+| `SCS-Unity-Project/Assets/SCS/Core/Sources/SampleTaps.cs` | create | `ISampleTap<T>` + synchronous fan-out publish; taps copy before return |
+| `SCS-Unity-Project/Assets/SCS/Tests/EditMode/Sources/SensorSourceRegistryTests.cs` | create | one drainer at a time, publish reaches every tap before release, takeover by a mode owner keeps the same instance, no allocation per publish |
 | `docs/ai-knowledge/architecture/timebase.md` | modify | "Device sources" section (created by phase-1/task-01; the only phase-3 task editing it) |
 
 `SCS.XREAL.asmdef` is not modified here: its `SCS.Core` reference comes from `foundations` `phase-3/task-05-permissions-and-lifecycle` (confirm; if missing, record an Adaptation and add it in this block, which is the only phase-3 task touching it).
@@ -96,13 +100,14 @@ Implement Unity `Vector3`/`Quaternion` ↔ `System.Numerics` conversion (same ax
 Start capture with `StartRGBCameraDataCapture()`. Each `Update`: if `TryGetRGBCameraFrame` reports a new frame, `TryAcquireLatestImage`, copy each plane via `TryGetRGBCameraDataPlane` into pooled buffers (strides preserved), and `DisposeRGBCameraDataHandle` in a `finally`. Set `sourceTimestamp`, map to `captureTimeNs` via `ClockMapper` (or arrival with `TimeQuality.Arrival` if the kill-criterion fallback applies). Count two kinds of loss separately: frames missed by polling (source-timestamp gaps) and frames dropped because the consumer queue was full. On start, log a warning if any other camera consumer is active (for example an `XREALRGBCameraTexture` instance exists). No allocation per frame; no closures in `Update`. Show the pool sizing rationale (frames in flight).
 
 ### Step 4: Diagnostics
-Add HUD lines and a periodic stats log (rates, missed frames from source-timestamp gaps, queue drops, mapping residual p50/p95 over a window). No image content in logs. Add `XrealSensorsDevDriver` (dev builds only) that creates the sources and diagnostics once the app is `Running`.
+Add HUD lines and a periodic stats log (rates, missed frames from source-timestamp gaps, queue drops, mapping residual p50/p95 over a window). No image content in logs. Add `SensorSourceRegistry` and `SampleTaps<T>` in Core with their EditMode tests (show why the drainer publishes synchronously and releases afterwards: the sample's pooled buffer is reused, so a tap that keeps a reference would see it overwritten). Add `XrealSensorsDevDriver` (dev builds only) that creates the sources and diagnostics once the app is `Running`, registers them, claims the drainer role and publishes every drained sample to the taps. Alternatives rejected: letting each probe drain the source (breaks single-consumer, splits frames between consumers); copying every frame per tap (allocations and copies even when nobody keeps data).
 
 ### Step 5: Device run
 Dev build, deploy (owner OK), run with head movement for an owner-set duration. Logcat must show: sources started, frame rate and pose rate, monotonic sequences, drop count, mapping residual summary consistent with task-03. Record what was observed in `status.md` (this is a functional check, not a measurement for the docs; if numbers are worth keeping, add them to the clock-domains measurement doc with metadata).
 
 ## Testing
 
+- [ ] EditMode: `SensorSourceRegistryTests` (ungated `SCS.Tests.EditMode`, Core only): single drainer, every tap sees each sample before release, takeover keeps the registered instance, no allocation per publish
 - [ ] EditMode: conversion tests in the new gated test assembly `SCS.Tests.EditMode.XREAL` (they run only when the XREAL package is present) — `tools/unity/run-tests.sh EditMode`, XML parsed, and the run's total includes them
 - [ ] Rung 1: Editor and Android builds compile with and without the XREAL package present (the `SCS_XREAL` gate) — compile without the package by checking the gated assembly is skipped cleanly (document how this was checked)
 - [ ] Rung 4: device logcat lines listed in step 5
@@ -127,10 +132,12 @@ Dev build, deploy (owner OK), run with head movement for an owner-set duration. 
   - Why can't SCS copy the planes from `OnRGBCameraUpdate`?
   - Why does `SCS.XREAL` compile away in a clone without the SDK?
   - Why may `SCS.XREAL` reference `SCS.Core` but not `SCS.Runtime`?
+  - Why do dev probes use taps instead of draining the frame source, and how does the recorder or pipeline take over the same source instance?
 
 ## Completion Criteria
 
 - [ ] Both sources implemented per the frozen contract
+- [ ] `SensorSourceRegistry` and taps implemented and tested; the dev driver is the only idle drainer
 - [ ] Device run shows expected rates, monotonic sequences, honest quality fields and mapping residuals consistent with task-03
 - [ ] Changes committed on `task/timebase-replay/phase-3/task-05-xreal-device-sources` (owner approved)
 - [ ] `status.md` updated

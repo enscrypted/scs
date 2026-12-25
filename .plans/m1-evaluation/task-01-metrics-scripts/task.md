@@ -27,12 +27,12 @@ What may change:
 
 Extend `tools/eval/scs_eval/` so that pulled session event logs plus the canonical `labels.csv` produce every M1 metric as a distribution:
 - WER (labelled replay only);
-- reference-checked first-useful-text latency and stable-text latency (labelled replay only);
+- reference-checked first-useful-text and stable-text latency from consented live eval sessions on the device (partials and finals matched to the scripted `script_ref` lines; onset from `audio/vad_start` plus the measured VAD bias); latency computed from replays is reported only as a host (Editor/Mac) diagnostic, never as a device result, and is excluded from pass/fail;
 - the VAD onset bias (`audio/vad_start` vs labelled `start_ns`, on recorded sessions run in replay) and the live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)" in pipeline-mode sessions, with no usefulness check (ROADMAP conventions 13–14);
 - placement outcomes per final segment, in seven categories (including `wearer_hidden` and `real_speech_hidden`);
 - caption-anchor jitter.
 
-Add an M1 report generator, built on the existing `report.py`, that writes `m1-results-{date}.md` with constraint-2 metadata filled from the session manifest and the events header (model metadata from the header's `models` array). It refuses to write a report with any metadata field missing. Also extend the existing `scs_eval/__main__.py` (created by `asr-benchmark` `phase-1/task-01-corpus-and-metrics`) with an `m1-report` subcommand.
+Add an M1 report generator, built on the existing `report.py`, that writes `m1-results-{date}.md` with constraint-2 metadata filled from the session manifest, the events header and the `app/models` event (model metadata). It also records `build_type` and whether script debugging was on (development builds are the only ones with an event log, D18, so every measured run is a development build; the report says so). It refuses to write a report with any metadata field missing. Also extend the existing `scs_eval/__main__.py` (created by `asr-benchmark` `phase-1/task-01-corpus-and-metrics`) with an `m1-report` subcommand.
 
 ## Why it matters
 
@@ -60,7 +60,7 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
     - **wearer anchored**: a `wearer` interval shown anchored to a visible person (a severe class, reported separately);
     - **correct abstain**: sent to the panel when the label is `wearer` or `offscreen`;
     - **missed anchor**: sent to the panel although the label maps to a visible, speaking track;
-    - **wearer_hidden**: a `wearer` interval hidden (placement `hidden`, reason `wearer`): the self-speaker design target working (owner decision OD2, 2026-12-24);
+    - **wearer_hidden**: a `wearer` interval hidden (placement `hidden`, reason `wearer`): the self-speaker design target working (owner decision D17, 2026-12-24);
     - **real_speech_hidden**: any non-`wearer` interval hidden: a real speaker's words dropped, the headline error of the hiding policy.
   - Partials may move between the panel and an anchor before the final, so scoring uses the decision with `final: true` and the highest `revision` (the transcript segment revision) for each segment, with the latest `decision_seq` breaking ties.
   - Counting the outcomes separately turns the product rule (abstaining beats misattributing) into numbers: a missed anchor is a soft failure, a wrong anchor or wearer anchor a hard one, and `real_speech_hidden` the hardest, because the words never reach the wearer at all. Merging "correct abstain" with "missed anchor" would hide the soft failures.
@@ -81,7 +81,7 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
   - They are pulled with the session tooling from `timebase-replay` (`phase-4/task-07-session-recorder`, `phase-4/task-08-pipeline-event-log`; see its KB doc `docs/ai-knowledge/architecture/pipeline-event-log.md`).
   - Once `timebase-replay` has merged, its code and KB doc are the source of truth.
 - **Session manifest and ground truth.** The [`session-format` contract](../../timebase-replay/contracts/session-format.md) defines both.
-  - The manifest provides device, Android build fingerprint, glasses firmware, SDK and Control Glasses versions and editor. Model metadata (id, version, SHA-256 per model) comes from the events header's `models` array, set through `SessionContext.SetModels(...)` by the `captions-anchoring` `task-05-m1-pipeline-wiring` composition root; the session kind comes from the header's `session_kind` (`live` | `replay` | `synthetic`) and `replay_of`, cross-checked with the manifest's `kind` (pipeline-events and session-format contracts).
+  - The manifest provides device, Android build fingerprint, glasses firmware, SDK and Control Glasses versions and editor. Model metadata (id, version, SHA-256 per model) comes from the `app/models` event, emitted when `SessionContext.SetModels(...)` is called by the `captions-anchoring` `task-05-m1-pipeline-wiring` composition root (or by `M1ReplayRunner` in replay); the header is written at session start, before provisioning, so it carries no models; a measurement session without an `app/models` event is rejected. `build_type` and the script-debugging state come from the header and the build info (`BuildInfoAsset`) and are required metadata fields; the session kind comes from the header's `session_kind` (`live` | `replay` | `synthetic`) and `replay_of`, cross-checked with the manifest's `kind` (pipeline-events and session-format contracts).
   - Ground truth is the canonical `labels.csv` speaking-interval schema (ROADMAP convention 3): `speaker` (`p1`, `p2`, …, `wearer`, `offscreen`), `start_ns`, `end_ns`, optional `script_ref`/`text`, optional `speaker_static`, and `notes`.
   - This task reads `labels.csv`; it does **not** define another label format.
   - Reference text comes from the label's `text`, or from `script_ref` pointing at the script files from `asr-benchmark` (`tools/asr-bench/scripts/*.txt`) or task-03's protocol scripts.
@@ -133,7 +133,7 @@ The M1 acceptance (task-03) is judged on these numbers (ROADMAP section 1). AGEN
 - **Segment-to-label alignment** by time overlap on the capture clock, with an inferred-offset check against `app/marker` events, and the M1 `p1`-to-track mapping rule.
 - **Metrics:**
   - WER, per segment and pooled;
-  - reference-checked first-useful-text latency and stable-text latency (labelled replay);
+  - reference-checked first-useful-text and stable-text latency from consented live eval sessions (script_ref matching), with replay latency kept as a labelled host diagnostic;
   - VAD onset bias on recorded sessions (replay) and the live proxy "first-partial latency from `audio/vad_start` (+ measured VAD bias)" on pipeline-mode sessions;
   - placement outcomes (seven categories, with `real_speech_hidden` as a headline line next to WER) from each segment's `association/decision` and `caption/shown` event with `final: true`, highest `revision`, latest `decision_seq` (counts and rates);
   - anchor jitter: displacement statistics of `caption/anchor` events during label intervals with `speaker_static = true`;
@@ -201,7 +201,7 @@ Explain why each choice matters, and the alternatives rejected:
 ### Step 2: Event reader
 Build `events.py`:
 - parse JSONL;
-- validate the header (schema version, clock) and read `session_kind`, `replay_of` and `models`;
+- validate the header (schema version, clock, `build_type`) and read `session_kind` and `replay_of`; read model metadata from the `app/models` event and reject a measurement session that lacks it;
 - sort by `seq`;
 - compute gaps against the `log/drop` totals;
 - ignore unknown types and keys (contract behavioural requirements).
@@ -224,15 +224,15 @@ Show example fixtures with synthetic text (public-domain sentences). Explain two
 - Use `app/marker` events to detect a constant offset, and report the inferred offset.
 - Compute, reusing the `scs_eval` WER and `latency.py` helpers where they fit:
   - WER per interval and pooled;
-  - first-useful-text latency per interval;
-  - stable-text latency per interval.
+  - first-useful-text and stable-text latency per interval, labelled "host (Editor/Mac) latency, diagnostic" for replay sessions and kept out of pass/fail (the device figures come from Step 4b's live eval sessions).
 - When `text` is absent (a non-eval session), report WER as "not available" and produce only timing metrics.
 - Show tests where synthetic streams have known WER and known latencies.
 - Check plan kill criterion 1 on the owner's pilot session before going further.
 
 ### Step 4b: VAD onset bias and live latency
 - **VAD onset bias** (recorded sessions replayed through the pipeline): for each labelled interval, the difference between the labelled `start_ns` and the first overlapping `audio/vad_start`; intervals with no overlapping VAD start are counted as "VAD missed". Report the distribution (n, median, p90, p95, max) and the miss count; below the owner-set minimum n, report "not measured".
-- **Live proxy** (pipeline-mode sessions, `session_kind: live`): from each `audio/vad_start` to the first non-empty `asr/partial` of the segment it opens, reported under the name "first-partial latency from `audio/vad_start` (+ measured VAD bias)", never as "first useful text" (live runs carry no reference text, and the privacy gate strips text outside consenting eval sessions). Each table carries the VAD onset bias distribution beside it, with a one-line explanation that true onset-to-first-partial latency is this figure plus the bias.
+- **Live proxy** (pipeline-mode sessions, `session_kind: live`): from each `audio/vad_start` to the first non-empty `asr/partial` of the segment it opens, reported under the name "first-partial latency from `audio/vad_start` (+ measured VAD bias)", never as "first useful text" (ordinary live runs carry no reference text, and the privacy gate strips text outside consenting eval sessions). Each table carries the VAD onset bias distribution beside it, with a one-line explanation that true onset-to-first-partial latency is this figure plus the bias.
+- **Live reference-checked latency** (consented live eval sessions of scripted speech, `eval_session` on so text is allowed): match each segment's partials and finals to the script's `script_ref` lines (normalised text, the same normalisation as WER); first-useful-text latency = from `audio/vad_start` (+ bias) to the first partial with at least one correct word under the recorded usefulness rule; stable-text latency = to the final. These are the device figures for M1 pass/fail. pytest covers a constructed live stream with script lines, including a partial that matches the wrong script line.
 - The report generator refuses to write the live proxy without a VAD bias from the same device and build metadata (or an explicit "VAD bias not measured" line chosen by the owner). The VAD bias may come from task-01's replay computation or from `audio-capture` `task-04-levels-and-vad`'s `docs/measurements/vad-onset-bias-{date}.md`; the report names which.
 - Show tests: constructed recorded sessions with a known bias; constructed live streams with known VAD-to-text delays; a mismatch in device metadata is refused.
 
@@ -261,7 +261,7 @@ Explain why percentiles from a small n are noisy, and why we never interpolate o
 
 ### Step 7: Report generator with metadata enforcement
 1. If needed, refactor `report.py` minimally so that its constraint-2 metadata rendering and required-field check are reusable functions. Benchmark output must stay byte-identical, so add a test that renders an `asr-benchmark` fixture before and after.
-2. Build `report_m1.py` on top of it. It reads the session manifest (or, for live sessions, an owner-filled metadata JSON with the same fields) plus the events header's `models` array for model metadata.
+2. Build `report_m1.py` on top of it. It reads the session manifest (or, for live sessions, an owner-filled metadata JSON with the same fields) plus the `app/models` event for model metadata, and requires `build_type` and the script-debugging state.
 3. It refuses to write when any constraint-2 field is missing: device, Android build fingerprint, glasses firmware, SDK version, Control Glasses version, editor version, model and runtime versions, conditions, sample count.
 4. The default output name is `m1-results-{date}.md`, with the date from the system clock.
 5. The report contains:

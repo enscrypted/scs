@@ -61,7 +61,7 @@ M1's "done" is a set of measured distributions (ROADMAP section 1), and every on
 - Privacy gate (`text_allowed` derived from build type, consent and `eval_session`, enforced in the writer)
 - Bounded queue plus background writer thread, JSONL serialization, rotation, per-session budget, drop counting, session switching
 - Unity host component (`EventLogHost`) that owns the writer's lifetime (start/stop with app lifecycle, flush on pause/quit)
-- App events (`session_start`/`session_end`/`marker`) and `log/drop`/`log/rotate`; the dev marker panel (`DevMarkerInput`)
+- App events (`session_start`/`session_end`/`marker`/`models`; `app/models` is emitted whenever `SessionContext` raises `ModelsChanged`, because the header is written before models are provisioned) and `log/drop`/`log/rotate`; the dev marker panel (`DevMarkerInput`)
 - `EventLogContributor` (installs `EventLogHost` on the generated scene; the host does work only in development builds and is an empty stub in release, contract requirement 10)
 - A dev-only synthetic load generator to measure writer cost on device
 - EditMode tests, a device run
@@ -132,6 +132,7 @@ Resolve the contract's writer-side open questions (per-session budget and rotati
 - [ ] EditMode: privacy gate truth table; `text` absent unless `text_allowed` (verification: privacy gate)
 - [ ] EditMode: queue full → drops counted, `log/drop` emitted, `seq` gaps equal drops; rotation and session budget behave; session switch; shutdown flushes (verification: bounded writer)
 - [ ] EditMode: enqueue-path allocation check (GC allocation measured around a loop, or the Test Framework's allocation constraint if usable); enqueue cost reported, not asserted against an invented threshold
+- [ ] EditMode: calling `SessionContext.SetModels(...)` after the header was written produces exactly one `app/models` event with the `{id, version, sha256}` list, and none is emitted while no models are set
 - [ ] PlayMode: `EventLogHostTests` — the host installs `EventSinks.Current`, writes a header into a temp session directory, emits `app/session_start` (verification: installation); `tools/unity/run-tests.sh PlayMode`, XML parsed
 - [ ] Release build check (owner decision 2026-12-24): build a release APK with `tools/unity/build.sh` (release profile), confirm the IL2CPP metadata (`assets/bin/Data/Managed/Metadata/global-metadata.dat` inside the APK) contains no `EventLogWriter` type name (`unzip -p` plus `strings`/`grep`), and, if the owner installs it, that a short session creates no `events/` directory (read-only `adb shell ls` on the app-specific directory); rung 4 for the device part
 - [ ] `tools/unity/run-tests.sh EditMode` → results XML parsed: total > 0, failed = 0
