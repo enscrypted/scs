@@ -23,7 +23,7 @@ Milestones are cumulative. Each one demonstrates something a person can see in t
 | **M1 One speaker, quiet room** | Live, offline captions anchored to **one** visible speaker's face, falling back to the stable panel when the face is lost or the evidence is weak; all pipeline stages exist in a simple form | Live run on device with the anchored caption and panel fallback (owner check, rung 5), and measured distributions from recorded and live scripted sessions: first useful text latency, stable text latency, WER, placement outcomes (anchored correctly, panel/abstain, wrong placement), frame stability, thermals over the protocol's session length |
 | **M2 Room mode, 2–3 speakers** | Separate, stable captions for two or three visible speakers in turn-taking conversation; unknown/off-screen turns in the panel; correction/dismiss of a wrong assignment | Measured attribution accuracy and wrong-person rate (separately from WER) on scripted multi-speaker sessions, plus live room sessions with interruptions, occlusion, head movement and people leaving the frame |
 | **M3 Focus (demo) mode, loud hall** | The wearer looks at one speaker about two feet away in a loud hall; that speaker is prioritized and captioned, with honest failure behavior when the target is lost or inaudible | Measured results with recorded hall noise or a real hall at several angles; rehearsed live demo with a normal-room segment and the focused hall segment; truthful demo description with measured conditions and limits |
-| **R Demo release** | A distributable APK at the demo, GPL-3.0 with the licensing questions resolved | Release plan complete: linking exception decided and written, XREAL terms read, model and dependency licenses recorded with notices, corresponding source tagged, Android-version support stated honestly (section 6) |
+| **R Demo release** | A distributable APK at the demo, GPL-3.0 with the licensing questions resolved | `release-licensing` complete (linking exception decided and written, XREAL terms read, model and dependency licenses recorded with notices, release build configuration and verification scripts, Android-version support stated honestly, section 6), then `demo-readiness` builds the demo APK from the final reviewed commit, tags the corresponding source and verifies the APK with those scripts |
 
 [TODO.md](../TODO.md) keeps the acceptance checks; its sections map onto these milestones as: section 0 (hardware gates) and the first two bullets of section 1 (sensor interfaces, recorder and replay) → M0; the rest of section 1 (Android capture probe, ASR benchmark) and the single-speaker parts of section 2 → M1; the multi-speaker parts of section 2 and section 3 → M2; section 4 → M3.
 
@@ -109,20 +109,26 @@ Blocks that depend on an earlier result carry **⚠ Revisit before executing** w
 | 7 | [`captions-anchoring`](captions-anchoring/overview.md) | M1 | 5 | vision-face-tracking, asr-integration | Camera geometry, face-to-world anchoring, caption and panel rendering, association v1 with abstain, end-to-end M1 pipeline wiring |
 | 8 | [`m1-evaluation`](m1-evaluation/overview.md) | M1 | 3 | foundations, timebase-replay, asr-benchmark (its `tools/eval/scs_eval/` package must be merged to `master` before `task-01-metrics-scripts`); captions-anchoring (acceptance) | Metrics scripts, performance/thermal/battery capture, M1 acceptance protocol and run |
 
-### Later plans (outline, section 9)
+### Later plans (outline level)
 
-| Plan (proposed slug) | Milestone | Depends on |
-|---|---|---|
-| `multi-speaker-tracking` | M2 | M1 |
-| `voice-continuity` | M2 | M1, asr-integration |
-| `association-v2` | M2 | multi-speaker-tracking, voice-continuity |
-| `caption-ux-room` | M2 | captions-anchoring |
-| `m2-evaluation` | M2 | the M2 plans above |
-| `npu-acceleration` | N | M1 measured (asr-integration load test, m1-evaluation) |
-| `focus-mode` | M3 | M2 |
-| `noisy-audio` | M3 | audio-capture, M2 |
-| `demo-readiness` | M3 | focus-mode, noisy-audio |
-| `release-licensing` | R | can start any time; must finish before the demo APK |
+Each later plan has its own outline overview: outcome, scope, provisional kill criteria and verification, an outline block list with a one-paragraph scope per block, key decisions and dependencies. Outline plans have no task files; each is detailed with `create-plan` on its plan branch when its dependencies finish, because M1 results will reshape them (section 9).
+
+| Plan | Milestone | Outline blocks | Depends on |
+|---|---|---|---|
+| [`multi-speaker-tracking`](multi-speaker-tracking/overview.md) | M2 | 5 | M1 (vision-face-tracking, m1-evaluation); its `task-02-multi-speaker-replay-suite` owns the N-speaker mapping, the person-to-face annotation and the `labels.csv` additive-column rule |
+| [`voice-continuity`](voice-continuity/overview.md) | M2 | 5 | M1 (audio-capture, asr-integration); D11 |
+| [`association-v2`](association-v2/overview.md) | M2 | 5 | multi-speaker-tracking, voice-continuity (its turn-change cue contract, which works heuristics-only if D11 stops embeddings); D10; defines the correction hook |
+| [`caption-ux-room`](caption-ux-room/overview.md) | M2 | 5 | captions-anchoring; association-v2 (correction hook; this plan builds the UI side) |
+| [`m2-evaluation`](m2-evaluation/overview.md) | M2 | 5 | the M2 plans above, m1-evaluation |
+| [`npu-acceleration`](npu-acceleration/overview.md) | N | 5 | M1 measured (asr-integration load test, m1-evaluation); D14 |
+| [`focus-mode`](focus-mode/overview.md) | M3 | 5 | M2; noisy-audio merged before its hall block (task-05) |
+| [`noisy-audio`](noisy-audio/overview.md) | M3 | 9 (4 phases) | audio-capture, M2; release-licensing (D13) merged before its XREAL audio-mode block; D12 before any hall recording |
+| [`demo-readiness`](demo-readiness/overview.md) | M3 | 5 | focus-mode, noisy-audio, release-licensing; its final block builds, tags and verifies the demo APK with release-licensing's scripts |
+| [`release-licensing`](release-licensing/overview.md) | R | 5 | none (can start any time; independent of demo-readiness); must finish before noisy-audio's XREAL audio-mode block and before demo-readiness |
+| [`offline-translation`](offline-translation/overview.md) | Later (after the demo) | 5 | M3 and the demo done; measured headroom |
+| [`wider-device-support`](wider-device-support/overview.md) | Later (after the demo) | 5 | the reference device verified end to end |
+
+Plan-local decisions are numbered `D-{plan}-N` in each plan's overview; section 5 lists only cross-plan decisions.
 
 ### Order and dependencies
 
@@ -131,8 +137,11 @@ foundations ─> timebase-replay ─┬─> audio-capture ─> asr-benchmark ─
                                 │                                   └─> m1-evaluation task-01-metrics-scripts, task-02-perf-thermal-capture ─┐
                                 └─> vision-face-tracking ───────────────────────────────┼─> captions-anchoring ─> m1-evaluation task-03-m1-acceptance ══ M1
 M1 ═> multi-speaker-tracking ─┐
-      voice-continuity ───────┼─> association-v2 ─> caption-ux-room ─> m2-evaluation ══ M2 ═> focus-mode + noisy-audio ─> demo-readiness ══ M3
-M1 ═> npu-acceleration (parallel track)          release-licensing (any time, before the demo APK) ══ R
+      voice-continuity ───────┼─> association-v2 ─> caption-ux-room ─> m2-evaluation ══ M2
+M2 ═> noisy-audio ─> focus-mode ─> demo-readiness ══ M3 (demo APK built, tagged and verified here)
+release-licensing (any time) ─> noisy-audio (XREAL audio-mode block), demo-readiness          ══ R
+M1 ═> npu-acceleration (parallel track)
+After the demo: offline-translation, wider-device-support
 ```
 
 **Parallelism.** In learning mode the owner reviews one block at a time, so plans run in the order above. Where the owner wants two plans open at once (AGENTS.md caps parallel tasks at 2), these pairs share no *code* files: `vision-face-tracking` with `audio-capture`/`asr-*`; `release-licensing` with anything. They do share root docs (`RESEARCH.md`, `TECHNICAL_DESIGN.md`, `.gitignore`, `Assets/link.xml`, the KB index), so their plan PRs merge one after the other and the second merges `master` into its plan branch first. A task that needs something another plan builds (for example `m1-evaluation` `task-01-metrics-scripts` needs `asr-benchmark`'s `scs_eval` package; the recorder gaining an audio track) starts only after that plan's PR has merged to `master` and `master` has been merged into its own plan branch: work merged only into another plan branch is not visible.
@@ -155,7 +164,7 @@ Settled during the planning review (2026-12-24); every plan follows them.
 10. **File ownership.** The harness rule holds strictly: no two tasks of the same phase modify one file, and a flat plan is one phase. Shared needs use extension points instead of shared files: HUD lines through `HudLines`, debug overlays through one overlay host plus one layer class per block, KB content in one doc per block (a later block links to an earlier block's doc instead of editing it), and root docs (`RESEARCH.md`, `TECHNICAL_DESIGN.md`, `tools/eval/requirements.txt`, `.gitignore`, `Assets/link.xml`) owned by exactly one task per phase, which makes every edit that phase needs. Index rows added by `check-kb-index` to `docs/ai-knowledge/README.md` are mechanical bookkeeping, like plan bookkeeping.
 11. **Native packaging.** Exactly one `libc++_shared.so` ships. Whether packaging rules in an `.androidlib`'s `build.gradle` apply to the app's native-library merge is unverified; the first block that adds a second copy (`asr-integration` `phase-2/task-03-native-engine-bridge` or `vision-face-tracking` `task-02-face-landmarker-bridge`) verifies it on the built APK, and if a custom launcher Gradle template is needed, that is a `ProjectSettings` change the owner approves.
 12. **Shared speech plumbing.** `asr-integration` `phase-1/task-01-recognizer-interface` provides `AudioToRecognizerPump` (16 kHz chunks plus VAD into recognizer input), `CaptureTimeAnchors` (per-chunk capture-time anchors, rebased at gaps) `RecognizerRegistry` (how Editor or replay recognizers are registered) and `RecognizerStats` (queue depth, drops, lag, read through `GetStats`); `phase-2/task-04-transcript-model` provides `TranscriptEventEmitter`. `captions-anchoring` `task-05-m1-pipeline-wiring` reuses them.
-13. **Record mode and pipeline mode.** Sensor sources are single-consumer. In M1 the app runs either in record mode (the recorder drains the sources) or in pipeline mode (the caption pipeline drains them), never both, enforced by one `SourceModeGate` in `SCS.Core` (`timebase-replay` `phase-4/task-07-session-recorder`); dev drivers and taps stand down unless the mode is idle. Lower-layer code reads app state through `AppStateHost` in `SCS.Core` (`foundations` `phase-3/task-05-permissions-and-lifecycle`). Recorded sessions feed replay metrics (WER, placement, jitter) by running the pipeline over them with `M1ReplayRunner` (`captions-anchoring` `task-05-m1-pipeline-wiring`); `SessionContext.BeginReplay` (`timebase-replay` `phase-4/task-06-replay-sources`) writes those events to `events/replay-NNN/` inside the recorded session and carries its consent and eval flags, and the events header records `session_kind`, `replay_of` and the `models` in use (constraint 2 metadata); live latency and thermal distributions come from pipeline-mode runs.
+13. **Record mode and pipeline mode.** Sensor sources are single-consumer. In M1 the app runs either in record mode (the recorder drains the sources) or in pipeline mode (the caption pipeline drains them), never both, enforced by one `SourceModeGate` in `SCS.Core` (`timebase-replay` `phase-4/task-07-session-recorder`); dev drivers and taps stand down unless the mode is idle. The single-consumer rule is about sensor sources: inside the pipeline, the composition root may fan derived streams (for example the resampled 16 kHz audio) out to several stages, such as ASR and, in M2, `voice-continuity`. Lower-layer code reads app state through `AppStateHost` in `SCS.Core` (`foundations` `phase-3/task-05-permissions-and-lifecycle`). Recorded sessions feed replay metrics (WER, placement, jitter) by running the pipeline over them with `M1ReplayRunner` (`captions-anchoring` `task-05-m1-pipeline-wiring`); `SessionContext.BeginReplay` (`timebase-replay` `phase-4/task-06-replay-sources`) writes those events to `events/replay-NNN/` inside the recorded session and carries its consent and eval flags, and the events header records `session_kind`, `replay_of` and the `models` in use (constraint 2 metadata); live latency and thermal distributions come from pipeline-mode runs.
 14. **Live latency reference.** Pipeline-mode runs have no recording, so live runs report a named proxy, first-partial latency from the pipeline's own `audio/vad_start` event, and the VAD's onset bias is measured separately on labelled recorded sessions in replay; every report states that bias. Reference-checked first useful text, WER and placement come only from labelled replay. Markers for live runs come from a concrete dev input delivered by `timebase-replay` `phase-4/task-08-pipeline-event-log`.
 15. **Verification of non-Unity work.** The verification ladder (AGENTS.md) is about the Unity app. Mac-side Python and the standalone Android benchmark app report their own results (`pytest: N passed, M failed`; device runs as rung-4-equivalent evidence for that app) and never claim a Unity rung they did not reach.
 16. **Oversized blocks.** Where a block is large, its task file marks a **Split point** after a step: the owner may stop there, commit on the same task branch and continue in a new session. The block still ends in something runnable.
@@ -206,7 +215,10 @@ Each concern has an owning block; later blocks follow what that block establishe
 | Python evaluation packages (numpy, scipy, soundfile, pytest; dev-only; WER is hand-built, no jiwer) | `timebase-replay` `phase-2/task-03-clock-domain-probe` onward | BSD / MIT (soundfile bundles libsndfile, LGPL) |
 | LibriSpeech, MUSAN (evaluation data, outside git) | `asr-benchmark` `phase-1/task-01-corpus-and-metrics` | CC BY 4.0 (attribution) |
 | ONNX Runtime + QNN EP, Qualcomm runtime | `npu-acceleration` (outline) | MIT; Qualcomm runtime proprietary, revocable |
-| 3D-Speaker CAM++/ERes2Net | `voice-continuity` (outline) | Apache-2.0 (model licenses to verify; D11) |
+| 3D-Speaker CAM++/ERes2Net | `voice-continuity` (outline) | Apache-2.0 (checked 2026-12-24); VoxCeleb-trained, training-data provenance an open question for D11; NeMo TitaNet unverified |
+| Denoisers GTCRN, DPDFNet, RNNoise; MUSAN, DEMAND noise | `noisy-audio` (outline) | MIT, Apache-2.0, BSD-3-Clause; CC BY 4.0, CC BY-SA 3.0 |
+| Offline MT: OPUS-MT (per-pair cards), Marian, CTranslate2, M2M-100; sacrebleu, COMET (Mac, dev-only) | `offline-translation` (outline) | Apache-2.0 / MIT per card; NLLB-200 excluded (CC-BY-NC-4.0) |
+| WeSpeaker; pyannote.metrics (dev-only); Light-ASD / LR-ASD (active-speaker models, not adopted by default) | `voice-continuity`, `m2-evaluation`, `association-v2` (outlines) | Apache-2.0 (WeSpeaker models: VoxCeleb data terms to check, D11); MIT per repo (pyannote.metrics PyPI has no license field: verify); MIT |
 
 
 ---
@@ -280,7 +292,7 @@ The working agreement is in [AGENTS.md](../AGENTS.md#working-agreement-learning-
 - [ ] The owner can answer the block's review questions
 - [ ] `status.md` updated by `execute-task`; merged into `plan/{slug}` with the owner's OK
 
-**Delivery mechanics (owner decision, 2026-12-24).** The roadmap, the AGENTS.md amendments and every M1 plan directory reach `master` together through one planning PR (branch `docs/roadmap-m1-plans`), reviewed before any execution. This deviates from `create-plan` step 8 (plan files only on `plan/{slug}`). To start a plan, cut `plan/{slug}` from `master` (`git switch -c plan/{slug} --no-track origin/master`); from there the lifecycle applies unchanged: task branches from the plan branch, local merges after review, and one plan PR at completion that also archives `.plans/{slug}/`. Detailing an outline plan later uses `create-plan` on its own `plan/{slug}` branch as normal.
+**Delivery mechanics (owner decision, 2026-12-24).** The roadmap, the AGENTS.md amendments, every detailed M1 plan and every outline plan reach `master` together through one planning PR (branch `docs/roadmap-m1-plans`), reviewed before any execution. This deviates from `create-plan` step 8 (plan files only on `plan/{slug}`). To start a plan, cut `plan/{slug}` from `master` (`git switch -c plan/{slug} --no-track origin/master`); from there the lifecycle applies unchanged: task branches from the plan branch, local merges after review, and one plan PR at completion that also archives `.plans/{slug}/`. Detailing an outline plan later uses `create-plan` on its own `plan/{slug}` branch, starting from its outline overview (which it rewrites into the full overview plus task files).
 
 ---
 
@@ -308,33 +320,13 @@ Every block's `task.md` uses the harness task template (`.agent-harness/skills/c
 
 ## 9. Outline plans (detailed when reached)
 
-Each becomes a harness plan through `create-plan` when its predecessors finish; the block lists below are starting points and will change with M1 results.
+The later plans exist as outline overviews (section 3 table). When a plan's dependencies finish: re-read its outline, check what M1/M2 results changed, run `create-plan` on `plan/{slug}` to turn the outline blocks into task files (keeping or renumbering the proposed task paths), freeze its contracts, then execute block by block as in section 7. Outline block paths cited from other outline plans are proposals until then.
 
-### M2 Room mode
-
-- **`multi-speaker-tracking`**: tracker robustness for 2–3 faces (crossing paths, occlusion, re-entry within a short window without face recognition), track confidence, per-track visual activity at scale, throughput with several faces. Blocks: multi-face throughput measurement; tracker v2 (association, lifecycle, re-entry); per-track activity; replay suite of scripted multi-speaker sessions. Key decision: re-entry by position/appearance cues without identifying people.
-- **`voice-continuity`**: is the same voice still speaking? Turn-change detection and short-term speaker embeddings (candidate: 3D-Speaker CAM++/ERes2Net, Apache-2.0 models per the research digest; re-verify), used only within a session, never stored. Blocks: license and biometric-terms check (D11); embedding extraction benchmark on the S25; turn-change detector; integration as an association cue. Key decision: D11.
-- **`association-v2`**: fuse timing, per-track visual activity, voice continuity and track confidence for several candidates; explicit abstain; overlap handling (show only reliable text, signal uncertainty). Blocks: scoring model and thresholds from M1 data (D10); overlap policy; wrong-person safeguards; replay evaluation. Key decision: D10.
-- **`caption-ux-room`**: several simultaneous captions without clutter, avoiding faces, motion limits; correction/dismiss of a wrong assignment; readability settings (size, contrast, colour, density); wearer testing with a range of vision needs. Blocks: multi-caption layout; settings model and UI; correction gesture; wearer test protocol.
-- **`m2-evaluation`**: attribution accuracy and wrong-person rate separate from WER; live room sessions with interruptions, occlusion and people leaving the frame; full-load thermals.
-
-### N NPU track
-
-- **`npu-acceleration`**: the concepts (NPU/HTP, quantization, QDQ models, fixed shapes, context caches), ONNX Runtime with the QNN execution provider compiled on the phone, an own decoder loop for the chosen ASR model (sherpa-onnx has no QNN provider; no English streaming QNN model is published per the research digest), optionally vision via LiteRT NPU. Blocks: QNN EP hello-world with a small model; quantize the chosen ASR model; own streaming decode loop on QNN; power/thermal/latency comparison against the CPU baseline; decision D14 including the Qualcomm runtime license (revocable; biometric and education restrictions per the research digest) and APK size.
-
-### M3 Focus mode and demo
-
-- **`focus-mode`**: choose one visible target from head aim and the central camera region; prioritize that track; lost-target behaviour. Head aim is a selection cue, not proof of who spoke.
-- **`noisy-audio`**: hall-noise test rig (recorded hall noise and competing speech at several angles, MUSAN/licensed noise), denoiser evaluation (GTCRN, DPDFNet, RNNoise; licenses re-verified), Android input presets and effects on the glasses input, the forward-pickup hypothesis (10–16 dB facing vs side, untested) with a controlled source, the S25's built-in 4-channel microphone path as a body-worn array, undocumented XREAL audio modes (explore, never rely on undocumented behaviour without a fallback), and the public-recording policy (D12).
-- **`demo-readiness`**: demo script with a normal-room segment and the focused hall segment, visible failure behaviour, rehearsals on the demo hardware, battery and thermal plan for the event, and a truthful written description with measured conditions and limits.
-
-### R Demo release
-
-- **`release-licensing`**: read the XREAL APIs Terms and any SDK redistribution terms (D13); write the GPLv3 section 7 additional permission for the proprietary components the APK links (owner as copyright holder; third-party GPL code cannot be relicensed); collect licenses and attributions for every dependency and model into a NOTICE file; release build configuration (signing, no debug features, recorder compiled out, pipeline event log off by default and never carrying transcript text); corresponding source tag for the exact build; supported-Android statement (D15); patent note (D16). Can start at any time; must be complete before the demo APK.
-
-### Later
-
-Offline translation (after English captions and placement are reliable, within measured headroom); wider device support; re-evaluating Unity lines.
+- **M2 room mode**: [`multi-speaker-tracking`](multi-speaker-tracking/overview.md) (stable IDs for 2–3 faces, re-entry by geometry and time, never identity; the N-speaker label mapping), [`voice-continuity`](voice-continuity/overview.md) (turn changes and anonymous in-session voice clusters, never stored; D11), [`association-v2`](association-v2/overview.md) (multi-candidate fusion with abstain, overlap policy, wrong-person safeguards; D10), [`caption-ux-room`](caption-ux-room/overview.md) (several captions, readability settings, correction/dismiss, wearer tests), [`m2-evaluation`](m2-evaluation/overview.md) (attribution accuracy and wrong-person rate separate from WER, room acceptance).
+- **N NPU track**: [`npu-acceleration`](npu-acceleration/overview.md) (ONNX Runtime + QNN compiled on the phone, own streaming decode loop, comparison with the CPU baseline; D14).
+- **M3 focus mode and demo**: [`focus-mode`](focus-mode/overview.md) (target from head aim and central region), [`noisy-audio`](noisy-audio/overview.md) (hall-noise rig, input presets, forward-pickup measurement, phone 4-channel probe, denoisers, D12 public-recording policy), [`demo-readiness`](demo-readiness/overview.md) (demo script, failure behaviour, rehearsals, battery/thermal plan, truthful description).
+- **R demo release**: [`release-licensing`](release-licensing/overview.md) (XREAL terms D13, GPLv3 section 7 permission, NOTICE, release build, source tag, Android-version statement D15, patent note D16).
+- **Later**: [`offline-translation`](offline-translation/overview.md), [`wider-device-support`](wider-device-support/overview.md); Unity line re-evaluation is part of the latter.
 
 ---
 
