@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 owner: maintainer
 scope: Verifying the Unity project without the GUI (batchmode compile, tests, exit codes, Editor lock, license, offline APK check, YAML merge)
 ---
@@ -62,7 +62,7 @@ The standalone Unity CLI (`unity`) can drive a running Editor: `unity command te
 
 ## Offline check of an APK
 
-- Manifest: `aapt2 dump permissions <apk>` (Android SDK build-tools bundled with the Unity Android module) must not list `android.permission.INTERNET` for a release build. Which settings and packages add it (the Internet Access player setting, networking APIs, profiler connection in development builds) has not been checked on this project yet, so check the release configuration itself.
+- Manifest: record `aapt2 dump permissions <apk>` (Android SDK build-tools bundled with the Unity Android module) for every build that is tested. `android.permission.INTERNET` is allowed: the XREAL SDK adds it and needs it for its socket to the glasses' USB-Ethernet link (root `AGENTS.md` constraint 1, amended 2026-12-24). What matters is that the app sends no traffic except on the glasses link and does no off-device processing.
 - Behavior: run a session with the phone in airplane mode (glasses still attached). Toggling airplane mode from the Mac (`adb shell cmd connectivity airplane-mode enable`) is a settings change: ask first.
 
 ## Unity YAML merges

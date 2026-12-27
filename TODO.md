@@ -1,6 +1,6 @@
 # Roadmap and acceptance checks
 
-The target demo is [Open Sauce, July 17–18, 2027](https://www.opensauce.com/overview). Dates below are sequencing goals, not promises. Development runs on the owned phone and glasses from the start; there is no phone-only stage.
+The target demo is [Open Sauce, July 17–18, 2027](https://www.opensauce.com/overview). Dates below are sequencing goals, not promises. The plan structure for this work (milestones M0–M3, component plans, decisions) is in [.plans/ROADMAP.md](.plans/ROADMAP.md); this file keeps the acceptance checks. Development runs on the owned phone and glasses from the start; there is no phone-only stage.
 
 ## 0. Hardware validation gates
 
