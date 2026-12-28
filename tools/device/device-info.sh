@@ -64,18 +64,29 @@ version_of() {
   fi
 }
 
+# Collect everything first, then check the device is still there before printing anything, so a
+# disconnect mid-run cannot produce a complete-looking record with blank fields.
 model=$(sh_adb getprop ro.product.model)
-if [ -z "$model" ]; then
-  echo "error: could not read ro.product.model from $serial (device went offline?)" >&2
+manufacturer=$(sh_adb getprop ro.product.manufacturer)
+fingerprint=$(sh_adb getprop ro.build.fingerprint)
+release=$(sh_adb getprop ro.build.version.release)
+sdk=$(sh_adb getprop ro.build.version.sdk)
+patch=$(sh_adb getprop ro.build.version.security_patch)
+control_glasses=$(version_of "$CONTROL_GLASSES_PACKAGE")
+scs=$(version_of "$SCS_PACKAGE")
+link=$(sh_adb ip -4 addr show eth0)
+if [ "$(adb -s "$serial" get-state 2>/dev/null)" != device ] ||
+  [ -z "$model" ] || [ -z "$fingerprint" ] || [ -z "$release" ] || [ -z "$sdk" ]; then
+  echo "error: lost $serial while reading it (or getprop returned nothing); run again" >&2
   exit 1
 fi
+
 echo "device: $serial"
-echo "model: $model ($(sh_adb getprop ro.product.manufacturer))"
-echo "fingerprint: $(sh_adb getprop ro.build.fingerprint)"
-echo "android: $(sh_adb getprop ro.build.version.release) (SDK $(sh_adb getprop ro.build.version.sdk)), security patch $(sh_adb getprop ro.build.version.security_patch)"
-echo "Control Glasses ($CONTROL_GLASSES_PACKAGE): $(version_of "$CONTROL_GLASSES_PACKAGE")"
-echo "SCS ($SCS_PACKAGE): $(version_of "$SCS_PACKAGE")"
-link=$(sh_adb ip -4 addr show eth0)
+echo "model: $model ($manufacturer)"
+echo "fingerprint: $fingerprint"
+echo "android: $release (SDK $sdk), security patch ${patch:-unknown}"
+echo "Control Glasses ($CONTROL_GLASSES_PACKAGE): $control_glasses"
+echo "SCS ($SCS_PACKAGE): $scs"
 if [ -n "$link" ]; then
   echo "glasses link (eth0):"
   printf '%s\n' "$link" | sed 's/^/  /'

@@ -53,12 +53,22 @@ if [ -z "$apk" ]; then
   echo "error: no $profile APK that tools/unity/build.sh passed in artifacts/builds/; run build.sh $profile" >&2
   exit 2
 fi
+is_sha256() {
+  case $1 in
+    *[!0-9a-f]*|'') return 1 ;;
+  esac
+  [ ${#1} -eq 64 ]
+}
 sha=$(sha256_of "$apk")
 recorded=$(cut -d ' ' -f 1 "$apk.sha256")
-if [ "$sha" != "$recorded" ]; then
+if ! is_sha256 "$sha" || ! is_sha256 "$recorded" || [ "$sha" != "$recorded" ]; then
   echo "error: $apk no longer matches its pass record ($apk.sha256); rebuild it" >&2
   exit 2
 fi
+
+# The run name carries the build time (scs-{profile}-{YYYYMMDDTHHMMSSZ}-{pid}.apk).
+built=$(basename "$apk" | sed -n 's/^scs-[a-z]*-\([0-9]\{4\}\)\([0-9]\{2\}\)\([0-9]\{2\}\)T\([0-9]\{2\}\)\([0-9]\{2\}\)\([0-9]\{2\}\)Z-.*/\1-\2-\3 \4:\5:\6 UTC/p')
+newest=$(ls "$SCS_ROOT"/artifacts/builds/scs-"$profile"-*.apk 2>/dev/null | sort -r | head -n 1)
 
 command -v adb >/dev/null 2>&1 || { echo "error: adb is not on PATH" >&2; exit 2; }
 echo "adb: $(command -v adb) ($(adb version | sed -n 's/^Version //p' | head -n 1))"
@@ -91,6 +101,10 @@ echo "device:  $serial (${model:-model unknown})"
 echo "package: $SCS_PACKAGE (installed now: ${installed:-not installed})"
 echo "apk:     $apk"
 echo "         $(wc -c < "$apk" | tr -d ' ') bytes, sha256 $sha (matches its build.sh pass record)"
+echo "built:   ${built:-unknown}"
+if [ "$newest" != "$apk" ]; then
+  echo "note:    a newer $profile build has no pass record (it failed or is incomplete): $newest"
+fi
 printf 'Install this APK on this device (adb install -r)? [y/N] '
 read -r answer || answer=
 case $answer in

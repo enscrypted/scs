@@ -25,6 +25,8 @@ while [ $# -gt 0 ]; do
     -s) [ $# -ge 2 ] && [ -n "$2" ] || usage; serial=$2; shift 2 ;;
     -d) dump=-d; shift ;;
     -*) usage ;;
+    # A '*' filter would be overridden by the trailing '*:S' and silently show nothing extra.
+    \**) echo "error: '$1': wildcard filters are not supported; name the tags" >&2; exit 2 ;;
     *) TAGS="$TAGS $1"; shift ;;
   esac
 done

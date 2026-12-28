@@ -78,7 +78,7 @@ public sealed class MyContributor : IBootstrapSceneContributor   // SCS.Editor.B
 }
 ```
 
-The class needs a public parameterless constructor and must compile into an assembly that references `SCS.Editor` (an Editor-only assembly). The builder finds it with `TypeCache.GetTypesDerivedFrom<IBootstrapSceneContributor>()`, logs `[SCS] Bootstrap contributor <type> (Order n)`, and an exception in `Contribute` fails the scene build and therefore the build. Dev-only probes use a `[RuntimeInitializeOnLoadMethod]` driver instead (ROADMAP convention 7).
+The class needs a public parameterless constructor and must compile into an assembly that references `SCS.Editor` (an Editor-only assembly). The builder finds it with `TypeCache.GetTypesDerivedFrom<IBootstrapSceneContributor>()` (ties in `Order` run by full type name, then assembly name), logs `[SCS] Bootstrap contributor <type> (Order n)`, and an exception in `Contribute` fails the scene build and therefore the build. Dev-only probes use a `[RuntimeInitializeOnLoadMethod]` driver instead (ROADMAP convention 7).
 
 ## Compiles without the XREAL SDK
 
@@ -99,8 +99,8 @@ Check on every tested build: the permission list (record it; root constraint 1),
 ## Device scripts: safety rules
 
 - `device-info.sh` runs only `getprop`, `dumpsys package` and `ip -4 addr show eth0`. Glasses firmware cannot be read over adb; read it on the glasses and record it by hand.
-- `deploy.sh dev|release` offers only the newest APK with a `build.sh` pass record whose SHA-256 still matches (no arbitrary APK paths, nothing from a failed run). It shows the device, the package (and its installed version), the APK path, size and SHA-256, and installs only on an explicit `y`; anything else, including empty input, exits 1 without installing. The prompt reads stdin, so the gate for agents is the rule, not the script: never answer `y` without the owner's OK. It never runs `adb tcpip`/`adb usb` and never passes `-g` (the app requests its permissions). Agents answer `y` only after the owner's OK for that install (root constraint 12). It installs only; launch from Control Glasses.
-- `logcat.sh` is read-only. `SCS.NetBind`, `Unity` and `AndroidRuntime` are confirmed tags; `NRSDK` and `XREAL` are assumed names for XREAL's own tags and were not seen yet.
+- `deploy.sh dev|release` offers only the newest APK with a `build.sh` pass record whose SHA-256 still matches (no arbitrary APK paths, nothing from a failed run). It shows the device, the package (and its installed version), the APK path, size, SHA-256 and build time (from the run name), notes when a newer build of that profile has no pass record (a failed run), and installs only on an explicit `y`; anything else, including empty input, exits 1 without installing. The prompt reads stdin, so the gate for agents is the rule, not the script: never answer `y` without the owner's OK. It never runs `adb tcpip`/`adb usb` and never passes `-g` (the app requests its permissions). Agents answer `y` only after the owner's OK for that install (root constraint 12). It installs only; launch from Control Glasses.
+- `logcat.sh` is read-only. `SCS.NetBind`, `Unity` and `AndroidRuntime` are confirmed tags; `NRSDK` and `XREAL` are assumed names for XREAL's own tags and were not seen yet. Wildcard filters (`*:V`) are rejected because the trailing `*:S` would override them. `Unity:V` shows all Unity logging: blocks that log transcripts must keep them out of verbose levels (root constraint 3).
 
 ## First-run facts (2026-12-28)
 
@@ -112,6 +112,7 @@ Single observations, not benchmarks: an Apple silicon Mac on macOS 15.3, Unity 6
 - **XREAL forces Activity**: XREAL's `XREALBuildProcessor.OnPreprocessBuild` sets `PlayerSettings.Android.applicationEntry = Activity` on every build. `ProjectSettingsSetup` now sets the same value, so a build leaves `ProjectSettings.asset` unchanged.
 - **Run In Background**: XR Plug-in Management registers a project-validation warning when Run In Background is off (head-locked rendering when focus is lost); `ProjectSettingsSetup` turns it on. Core Utils' validation query (`BuildValidator.GetCurrentValidationIssues`) is internal, so builds do not list validation issues; the XREAL Android rules (min API 29, IL2CPP, ARM64, OpenGL ES3) were checked against the source and are all set by `ProjectSettingsSetup`.
 - **adb server restarts during builds**: after the builds, the Homebrew adb server was gone (`daemon not running; starting now`); the wireless device reappeared through mDNS after a short wait (one observation; not timed: listed after an 8 s `sleep`). Unity's build uses its bundled adb, which matches the two-adb gotcha in DEV_SETUP section 7.
+- **Direct declarations**: adding `com.unity.xr.core-utils` 2.6.0, `com.unity.xr.management` 4.6.1 and `com.unity.xr.legacyinputhelpers` 2.1.12 to `manifest.json` changed only `depth` values in `packages-lock.json` (the three to 0, and the built-in `physics`, `subsystems`, `vr` and `xr` modules up one or two levels); no version changed. The final builds after it: dev 40,577,866 bytes, release 27,594,940 bytes, same permissions, providers and `debuggable` split as above.
 - **SDK-less copy without direct package declarations**: 21 compile errors (`Unity.XR` / `UnityEngine.SpatialTracking` not found in `SCS.Editor`), because `com.unity.xr.core-utils` and `com.unity.xr.management` were resolved only through the XREAL package.
 
 ## Related Documentation

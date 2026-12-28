@@ -9,7 +9,7 @@ namespace SCS.Editor.Build
     /// </summary>
     public interface IBootstrapSceneContributor
     {
-        /// <summary>Contributors run in ascending order; ties run in type-name order.</summary>
+        /// <summary>Contributors run in ascending order; ties run in type-name, then assembly-name order.</summary>
         int Order { get; }
 
         /// <summary>Adds this contributor's objects. An exception fails the scene build.</summary>

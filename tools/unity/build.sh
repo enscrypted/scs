@@ -98,6 +98,11 @@ if command -v shasum >/dev/null 2>&1; then
 else
   sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
 fi
+# A failed hash command would leave an empty or partial value; never record that as a pass.
+case $sha in
+  *[!0-9a-f]*|'') echo "FAIL: could not compute the APK's SHA-256 (got '$sha')"; exit 1 ;;
+esac
+[ ${#sha} -eq 64 ] || { echo "FAIL: could not compute the APK's SHA-256 (got '$sha')"; exit 1; }
 # The pass record: only a PASS writes it, and deploy.sh installs only APKs that have one.
 printf '%s  %s\n' "$sha" "$(basename "$apk")" > "$apk.sha256" || exit 1
 echo "PASS: $profile APK $apk"

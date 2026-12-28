@@ -129,11 +129,14 @@ namespace SCS.Editor.Build
                 contributors.Add((IBootstrapSceneContributor)Activator.CreateInstance(type));
             }
 
-            // TypeCache order is not guaranteed; the type name breaks ties so every build matches.
+            // TypeCache order is not guaranteed; the type and assembly names break ties so every build matches.
             contributors.Sort((a, b) =>
             {
                 var byOrder = a.Order.CompareTo(b.Order);
-                return byOrder != 0 ? byOrder : string.CompareOrdinal(a.GetType().FullName, b.GetType().FullName);
+                if (byOrder != 0)
+                    return byOrder;
+                var byName = string.CompareOrdinal(a.GetType().FullName, b.GetType().FullName);
+                return byName != 0 ? byName : string.CompareOrdinal(a.GetType().Assembly.FullName, b.GetType().Assembly.FullName);
             });
             return contributors;
         }
