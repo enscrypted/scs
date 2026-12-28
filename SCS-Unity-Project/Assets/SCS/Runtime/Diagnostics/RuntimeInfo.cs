@@ -5,7 +5,8 @@ namespace SCS.Runtime.Diagnostics
 {
     /// <summary>
     /// The app's own version, the Unity version and the platform, read from <see cref="Application"/>.
-    /// Main thread only, like every Unity API.
+    /// Main thread only, like every Unity API. The versions are parsed on every read (allocating), so read them
+    /// once and keep the result; never call them from Update-family methods.
     /// </summary>
     public static class RuntimeInfo
     {

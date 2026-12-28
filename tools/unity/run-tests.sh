@@ -34,7 +34,10 @@ filter=
 while [ $# -gt 0 ]; do
   case $1 in
     --filter)
-      [ $# -ge 2 ] || usage
+      # An empty filter would be dropped from the Unity command and silently run the whole suite.
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        usage
+      fi
       filter=$2
       shift 2
       ;;
@@ -111,7 +114,7 @@ if [ "$failed" -gt 0 ]; then
   exit 1
 fi
 if [ "$unity_exit" -ne 0 ]; then
-  echo "FAIL: the XML reports no failures but Unity exited $unity_exit ($counts; see $log)"
+  echo "FAIL: the XML reports no failures but Unity exited $unity_exit ($counts; see $log, and the shutdown-crash note in docs/ai-knowledge/development/headless-verification.md)"
   exit 1
 fi
 echo "PASS: $total tests ($counts; Unity exit $unity_exit)"

@@ -44,7 +44,7 @@ Shared helpers (locate Unity, lock check, artifacts folder) are in `tools/unity/
 
 ```bash
 P="$PWD/SCS-Unity-Project"; mkdir -p artifacts          # artifacts/ is gitignored
-RUN=$(date -u +%Y%m%dT%H%M%SZ)   # one name per run: never reuse a results path (run-tests.sh does this for rungs 2-3)
+RUN=$(date -u +%Y%m%dT%H%M%SZ)-$$   # one name per run (time + shell PID): never reuse a results path (run-tests.sh does this for rungs 2-3)
 
 # Rung 1: import + compile (also creates .meta files for new assets)
 "$UNITY" -batchmode -nographics -quit -projectPath "$P" -logFile artifacts/import.log
@@ -66,7 +66,7 @@ Other runner options: `-testFilter`, `-testCategory`, `-assemblyNames`, `-runSyn
 
 ## Exit codes and the zero-test trap
 
-From the Test Framework source (`Executer.cs` in 1.4.6, [mirror](https://github.com/needle-mirror/com.unity.test-framework)), not from its docs: `0` ok, `2` tests failed, `3` run error (including compile errors), `4` platform not found. A run in which **no test executed also exits 0**, so a typo in `-testFilter` or a missing test assembly looks like a pass. Always parse the NUnit XML:
+From the Test Framework source (`Executer.cs` in 1.4.6, [mirror](https://github.com/needle-mirror/com.unity.test-framework)), not from its docs: `0` ok, `2` tests failed, `3` run error, `4` platform not found. These apply once the runner is running: compile errors abort batchmode earlier, during the import, with exit `1` and no results XML (see [First-run facts](#first-run-facts-2026-12-27)). A run in which **no test executed also exits 0**, so a typo in `-testFilter` or a missing test assembly looks like a pass. Always parse the NUnit XML:
 
 ```sh
 xml=artifacts/test-runs/editmode-<run>.xml   # the file the run itself named

@@ -15,6 +15,7 @@ namespace SCS.Tests.EditMode.Versioning
         [TestCase("3.1.9-rc1", new long[] { 3, 1, 9 }, "rc1")]
         [TestCase("3.1.9+build.5", new long[] { 3, 1, 9 }, "build.5")]
         [TestCase("1.01", new long[] { 1, 1 }, "")]
+        [TestCase("1.2 3", new long[] { 1, 2 }, "3", Description = "after a separator, a suffix may start with a digit")]
         public void Parse_ValidText_ReadsComponentsAndSuffix(string text, long[] components, string suffix)
         {
             var version = ProductVersion.Parse(text);
@@ -70,12 +71,15 @@ namespace SCS.Tests.EditMode.Versioning
         [TestCase("3.1", "3.1.1", Description = "missing components count as zero")]
         [TestCase("3.1.2.20260101000000", "3.1.2.20260626155612", Description = "build stamps beyond int range")]
         [TestCase("3.1.9 Preview", "3.1.9", Description = "a suffix sorts before the plain release")]
+        [TestCase("6000.0.85a1", "6000.0.85b1", Description = "Unity alpha before beta")]
         [TestCase("6000.0.85b1", "6000.0.85f1", Description = "Unity beta before final")]
         [TestCase("6000.0.85f1", "6000.0.85f2")]
         [TestCase("6000.0.85f2", "6000.0.85f10", Description = "digits inside a suffix compare as numbers")]
         [TestCase("6000.0.85f2", "6000.0.85p1", Description = "Unity final before patch")]
         [TestCase("6000.0.85p1", "6000.0.86a1", Description = "numbers decide before the suffix")]
         [TestCase("1.0f1", "1.0f01", Description = "equal digit values with fewer leading zeros first")]
+        [TestCase("3.1.9-alpha", "3.1.9-beta", Description = "text-only suffixes compare ordinally")]
+        [TestCase("1.0f99999999999999999999", "1.0f100000000000000000000", Description = "suffix digit runs longer than a long")]
         public void CompareTo_LowerVersion_SortsBeforeHigher(string lower, string higher)
         {
             var low = ProductVersion.Parse(lower);
@@ -91,6 +95,7 @@ namespace SCS.Tests.EditMode.Versioning
 
         [TestCase("3.1.9", "3.1.9")]
         [TestCase("3.1", "3.1.0", Description = "missing components count as zero")]
+        [TestCase("3.1.0.0", "3.1", Description = "several trailing zeros")]
         [TestCase("1.01", "1.1", Description = "leading zeros are dropped")]
         [TestCase("3.1.9 Preview", "3.1.9-Preview", Description = "the separator is formatting only")]
         public void Equals_SameVersion_IsEqualWithSameHashCode(string a, string b)
@@ -153,6 +158,7 @@ namespace SCS.Tests.EditMode.Versioning
             Assert.That(empty.Suffix, Is.Empty);
             Assert.That(empty.ToString(), Is.Empty);
             Assert.That(empty, Is.EqualTo(ProductVersion.Parse("0")));
+            Assert.That(empty.GetHashCode(), Is.EqualTo(ProductVersion.Parse("0").GetHashCode()));
         }
 
         [TestCase(-1)]
