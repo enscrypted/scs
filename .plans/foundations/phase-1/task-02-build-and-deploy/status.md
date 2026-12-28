@@ -1,7 +1,7 @@
 # Status: Build entry points, Bootstrap scene, deploy scripts
 
 **Current Status**: adapted
-**Review**: pending
+**Review**: passed
 **Last Updated**: 2026-12-28
 **Agent**: Claude Code (Opus 5.5), unattended standalone (owner asleep)
 **Branch**: task/foundations/phase-1/task-02-build-and-deploy
@@ -20,6 +20,7 @@
 | 2026-12-24 | not-started | — | Task created |
 | 2026-12-28 08:48 | in-progress | Claude Code (Opus 5.5) | Task branch cut from plan/foundations (c26160d, fast-forwarded locally to origin/master; not pushed). Owner switched the session to unattended mid-start: no commit/merge gates can be asked, so work stays on the local task branch |
 | 2026-12-28 19:36 | adapted | Claude Code (Opus 5.5) | All steps done; both profiles build (PASS), aapt2 recorded, SDK-less check PASS (2 of 5 runs; 3 exits 132 with 0 compile errors), EditMode 66/66, PlayMode 1/1; review rounds 1-2 fixed; round 3 pending. Not merged into plan/foundations, not pushed (unattended; owner decides) |
+| 2026-12-28 19:38 | adapted | Claude Code (Opus 5.5) | Review passed in round 3 (reviewer + Codex, 0 blocking). Awaiting the owner for the local merge into plan/foundations, any push and the PR |
 
 <!-- Append a row for every status or review change. Never delete rows. -->
 
@@ -51,6 +52,7 @@ Runs on 2026-12-28 in the main checkout (XREAL SDK 3.1.9 Preview embedded, Edito
 - Final builds (after the round-2 fixes and the declarations): `build.sh dev` `PASS`, `artifacts/builds/scs-dev-20261228T193052Z-9370.apk`, 40577866 bytes, sha256 `956ec9916db7385f4dafa93202799653aee852f703ea858b96a5afddda23c807`, `duration=12s`, Unity exit 0; `build.sh release` `PASS`, `artifacts/builds/scs-release-20261228T193118Z-9583.apk`, 27594940 bytes, sha256 `577904290a507bfc48f6a4c07e1b17d6b826efa6e194d0b8673d2ee02eafdbdd`, `duration=30s`, Unity exit 0. aapt2: dev 5 permissions incl. `INTERNET`, `debuggable`; release 4 permissions, no `INTERNET`, not debuggable; both `initOrder` 100 (XREAL) and 1000 (ours)
 - After those: `run-tests.sh EditMode` `PASS: 66 tests (… Unity exit 0)`, `run-tests.sh PlayMode` `PASS: 1 tests (… Unity exit 0)`; `device-info.sh` exit 0 (same fields as above); `deploy.sh release < /dev/null` offered the passed release APK with its build time and refused; `logcat.sh -d '*:V'` exit 2; a newer dev APK without a pass record produced the `note:` line; an emptied pass record was refused
 - `tools/unity/check-no-sdk-compile.sh` after the declarations, from the committed tree (69768cd; only the untracked `SceneTemplateSettings.json` besides): 5 runs, 2 `PASS: compiles without the XREAL SDK (0 compile errors; SCS.XREAL and SCS.XREAL.Editor absent; XR packages resolved as direct dependencies; Unity exit 0)` (`artifacts/no-sdk-runs/no-sdk-20261228T193506Z-18481.log`, `…193518Z-18894.log`) and 3 `FAIL: no compile errors, but Unity exited 132` (`…193338Z-16320.log`, `…193404Z-17006.log`, `…193526Z-19244.log`): the intermittent shutdown SIGILL after `Batchmode quit successfully invoked`, 0 compile errors in every run. A manual SDK-less copy imported 3 times (fresh, warm, warm): exit 0, 132, 0; its lock had the three XR packages at depth 0 and no `com.xreal.xr`; `SCS.Editor`/`SCS.Runtime` built, `SCS.XREAL*` absent. Same day: 9 `-executeMethod … -quit` runs and 6 test runs all exited 0; plain imports crashed 4 of 8. Recorded in the KB doc (First-run facts) as a hypothesis (plain `-quit` imports only); `headless-verification.md` is Do-NOT-Modify here, so its crash note is not updated by this task
+- Review round 3 (ed70c0a..9ee62c1): reviewer (Claude, fresh context) + Codex (read-only) — 0 blocking, 8 notes — passed. Taken: KB wording ("other GUI apps open" instead of a personal detail). Left for the owner (not changed after the passing round): try a trivial `-executeMethod` in `check-no-sdk-compile.sh` to test the plain-import crash hypothesis, or a documented rerun on exit 132; a `deploy.sh release` warning about the missing `INTERNET`; print the raw `adb devices` state when a phone is `unauthorized`/`offline` (today it reads as "no device"); add the contributor-ordering test follow-up to the plan; `ScsBuild`'s default (menu/manual) path has no pid; the README categories-row removal (check-kb-index bookkeeping, Adaptations)
 
 ## Adaptations
 
