@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 owner: agent-harness
 scope: Index and operating rules for this repository's knowledge base
 ---
@@ -27,30 +27,31 @@ Curated documentation for AI agents and developers working on this project.
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [TECHNICAL_DESIGN](../../TECHNICAL_DESIGN.md) | Signal flow, acquisition mode, timebase, speaker association, acceptance metrics (root doc, not copied here) | Dec 2026 |
-| [Unity project context](../../SCS-Unity-Project/AGENTS.md) | Planned assembly layout, packages, first-open settings, XREAL runtime facts | Dec 2026 |
+| [TECHNICAL_DESIGN](../../TECHNICAL_DESIGN.md) | Signal flow, acquisition mode, timebase, speaker association, acceptance metrics (root doc, not copied here) | 2026-12-24 |
+| [Unity project context](../../SCS-Unity-Project/AGENTS.md) | Planned assembly layout, packages, first-open settings, XREAL runtime facts | 2026-12-27 |
 
 ### Development
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [headless-verification](./development/headless-verification.md) | Batchmode compile, EditMode/PlayMode tests, exit codes and the zero-test trap, Editor lock, offline APK check, YAML merge driver | Dec 2026 |
-| [device-debugging](./development/device-debugging.md) | Wireless adb pairing and mDNS, logcat, scrcpy, Unity Profiler over adb, Control Glasses launch, Android 17 glasses-link diagnosis (SCS.NetBind, run-as ping), firmware | Dec 2026 |
-| [DEV_SETUP](../../DEV_SETUP.md) | Mac toolchain, external dev drive, Unity/Android/XREAL install, phone and glasses setup (root doc) | Dec 2026 |
+| [headless-verification](./development/headless-verification.md) | Batchmode compile, `run-tests.sh` (EditMode/PlayMode, results XML, per-run files), exit codes and the zero-test trap, first-run facts (shutdown crash, stale locks), Editor lock, offline APK check, YAML merge driver | 2026-12-27 |
+| [build-and-deploy](./development/build-and-deploy.md) | `build.sh dev\|release` and `ScsBuild`, the generated Bootstrap scene and `IBootstrapSceneContributor`, the SDK-less compile check, APK inspection with `aapt2` (permissions, provider order, debuggable), `deploy.sh`/`device-info.sh`/`logcat.sh` safety rules | 2026-12-28 |
+| [device-debugging](./development/device-debugging.md) | Wireless adb pairing and mDNS, logcat, scrcpy, Unity Profiler over adb, Control Glasses launch, Android 17 glasses-link diagnosis (SCS.NetBind, run-as ping), firmware | 2026-12-24 |
+| [DEV_SETUP](../../DEV_SETUP.md) | Mac toolchain, external dev drive, Unity/Android/XREAL install, phone and glasses setup (root doc) | 2026-12-24 |
 
 ### Features
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [ROADMAP](../../.plans/ROADMAP.md) | Milestones M0–M3 and the demo release, the component plans and their order, decision points, risks, learning-mode block execution (not a plan; lives beside them) | Dec 2026 |
-| [plans-system](./features/plans-system.md) | Creating or executing development plans, the `.plans/` layout, plan skills | Dec 2026 |
-| [TODO](../../TODO.md) | Milestones, hardware validation gates and acceptance checks (root doc; turn a milestone into a `.plans/` plan only when work starts) | Dec 2026 |
+| [ROADMAP](../../.plans/ROADMAP.md) | Milestones M0–M3 and the demo release, the component plans and their order, decision points, risks, learning-mode block execution (not a plan; lives beside them) | 2026-12-24 |
+| [plans-system](./features/plans-system.md) | Creating or executing development plans, the `.plans/` layout, plan skills | 2026-12-23 |
+| [TODO](../../TODO.md) | Milestones, hardware validation gates and acceptance checks (root doc; turn a milestone into a `.plans/` plan only when work starts) | 2026-12-24 |
 
 ### Integrations
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [RESEARCH](../../RESEARCH.md) | XREAL SDK and hardware evidence, Android 17 field results and workarounds, ASR/vision/audio options and licenses, Mac-host limits (root doc) | Dec 2026 |
+| [RESEARCH](../../RESEARCH.md) | XREAL SDK and hardware evidence, Android 17 field results and workarounds, ASR/vision/audio options and licenses, Mac-host limits (root doc) | 2026-12-28 |
 
 ### API
 
@@ -74,15 +75,14 @@ Curated documentation for AI agents and developers working on this project.
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [Caption presentation](../../TECHNICAL_DESIGN.md#caption-presentation) | Caption placement, stable panel, abstain/unknown-speaker rules (root doc section) | Dec 2026 |
+| [Caption presentation](../../TECHNICAL_DESIGN.md#caption-presentation) | Caption placement, stable panel, abstain/unknown-speaker rules (root doc section) | 2026-12-24 |
 
 ### AI Patterns
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [mistake-log](./ai-patterns/mistake-log.md) | Session start: the index of recurring agent mistakes; open only matching categories | Dec 2026 |
-| [working-lessons](./ai-patterns/working-lessons.md) | Generic agent failure modes (scope, evidence, review, shipped defaults) | Dec 2026 |
-| Mistake-log categories | [testing](./ai-patterns/mistake-log/testing.md) · [git-and-prs](./ai-patterns/mistake-log/git-and-prs.md) · [conventions](./ai-patterns/mistake-log/conventions.md) · [data-and-migrations](./ai-patterns/mistake-log/data-and-migrations.md) · [tooling-and-env](./ai-patterns/mistake-log/tooling-and-env.md) · [communication](./ai-patterns/mistake-log/communication.md) · [other](./ai-patterns/mistake-log/other.md) | Dec 2026 |
+| [mistake-log](./ai-patterns/mistake-log.md) | Session start: the index of recurring agent mistakes; open only matching categories | 2026-12-27 |
+| [working-lessons](./ai-patterns/working-lessons.md) | Generic agent failure modes (scope, evidence, review, shipped defaults) | 2026-12-23 |
 
 ### Sessions
 

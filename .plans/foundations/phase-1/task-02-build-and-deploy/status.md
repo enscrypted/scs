@@ -1,10 +1,10 @@
 # Status: Build entry points, Bootstrap scene, deploy scripts
 
-**Current Status**: not-started
+**Current Status**: in-progress
 **Review**: —
-**Last Updated**: 2026-12-24
-**Agent**: —
-**Branch**: —
+**Last Updated**: 2026-12-28
+**Agent**: Claude Code (Opus 5.5), unattended standalone (owner asleep)
+**Branch**: task/foundations/phase-1/task-02-build-and-deploy
 
 <!-- Current Status: not-started | in-progress | blocked | complete | adapted
      Review: — until the task completes, then pending | passed | escalated | waived
@@ -18,17 +18,43 @@
 | Timestamp (UTC) | Status | Agent | Notes |
 |-----------|--------|-------|-------|
 | 2026-12-24 | not-started | — | Task created |
+| 2026-12-28 08:48 | in-progress | Claude Code (Opus 5.5) | Task branch cut from plan/foundations (c26160d, fast-forwarded locally to origin/master; not pushed). Owner switched the session to unattended mid-start: no commit/merge gates can be asked, so work stays on the local task branch |
 
 <!-- Append a row for every status or review change. Never delete rows. -->
 
 ## Blockers
 
-None
+- Pending (owner permission): Step 3's `Packages/manifest.json` declarations of `com.unity.xr.core-utils` 2.6.0, `com.unity.xr.management` 4.6.1 and `com.unity.xr.legacyinputhelpers` 2.1.12 (locked versions). The project's `.claude/settings.json` has an ask rule on editing `manifest.json` and the owner was asleep, so this edit was left for last; the SDK-less compile check passes only after it
 
 ## Artifacts
 
-None
+Runs on 2026-12-28 in the main checkout (XREAL SDK 3.1.9 Preview embedded, Editor closed, agent command sandbox; Unity 6000.0.85f2). Logs, APKs and dumps are in the gitignored `artifacts/`.
+
+- Scene builder, `-executeMethod SCS.Editor.Build.BootstrapSceneBuilder.Rebuild` (rung 1): Unity exit 0, 0 `error CS`; object list `XR Origin [Transform, XROrigin]`, `XR Origin/Camera Offset [Transform]`, `XR Origin/Camera Offset/Main Camera [Transform, Camera, AudioListener, TrackedPoseDriver]`, `SCS [Transform]`, `Reference Cube [Transform, MeshFilter, MeshRenderer]`; `git status` shows nothing under `Assets/Scenes/` (ignored)
+- Extension point: two throwaway contributors (gitignored `Assets/Scenes/ThrowawayProbe/` with an `.asmref` into `SCS.Editor`; Order 10 declared first, Order -5 second) ran Early then Late and appeared under `SCS`; probe folder removed, scene regenerated: object list identical to the first run (5 objects, `diff` empty)
+- `tools/unity/build.sh dev`: `PASS`, `[SCS.Build] profile=dev result=Succeeded errors=0 warnings=2 reportedSize=311050806 duration=39s`, APK `artifacts/builds/scs-dev-20261228T085519Z-47901.apk`, 40577866 bytes, sha256 `33fa011cde112bf9c50973a170fa22c55105247468176ad07861fdd4df057253`, Unity exit 0
+- `tools/unity/build.sh release`: `PASS`, `[SCS.Build] profile=release result=Succeeded errors=0 warnings=7 reportedSize=216195585 duration=39s`, APK `artifacts/builds/scs-release-20261228T085425Z-47251.apk`, 27594936 bytes, sha256 `73ddb284136d6fa5273136a0a5feaad387bf284a5996bfdb01a957bbcae50a6b`, Unity exit 0. (An earlier dev build, before the `applicationEntry`/summary-field changes, also passed: 62 s, 40491187 bytes)
+- `aapt2` (Unity SDK build-tools 36.0.0) dumps in `artifacts/apk-dumps/`:
+  - permissions, dev: `INTERNET`, `HIGH_SAMPLING_RATE_SENSORS`, `FOREGROUND_SERVICE`, `ACCESS_NETWORK_STATE`, `ACCESS_LOCAL_NETWORK`; release: the same **without `INTERNET`**
+  - providers (identical in both): `io.github.enscrypted.scs.xreal.GlassesNetworkBinder` `initOrder=1000`; `com.xreal.glassesdisplayplugevent.provider.GlassesInitProvider` `initOrder=100`; `com.xreal.evapro.autologcat.AutoLogProvider` (no initOrder, default 0)
+  - `debuggable=true` / `application-debuggable` in dev only; both: `com.unity3d.player.UnityPlayerActivity`, minSdk 29, targetSdk 36, `arm64-v8a`, versionName 1.0, versionCode 1
+- `tools/unity/check-no-sdk-compile.sh` before the `manifest.json` declarations: `FAIL: 21 compile error line(s) without the XREAL SDK (Unity exit 1)` (`Unity.XR` and `UnityEngine.SpatialTracking` missing in `SCS.Editor`), which is why the direct declarations are needed; temp copy removed by the script
+- `tools/unity/run-tests.sh EditMode`: `PASS: 66 tests (total=66 passed=66 failed=0 skipped=0; Unity exit 0)`; `run-tests.sh PlayMode`: `PASS: 1 tests (total=1 passed=1 failed=0 skipped=0; Unity exit 0)`
+- `tools/device/device-info.sh` (read-only, phone over wireless adb, glasses unplugged): SM-S931U1, fingerprint `samsung/pa1quew/pa1q:17/CP2A.260605.016/S931U1UESEDZL3_OYMEDZL3:user/release-keys`, Android 17 (SDK 37), security patch 2026-12-05, Control Glasses 3.1.2.20260626155612, SCS not installed, no `eth0`
+- `tools/device/deploy.sh dev < /dev/null` and `printf 'n\n' | deploy.sh release`: both printed device/package/APK/SHA-256, then `Not installed.`, exit 1; SCS still not installed afterwards. No install was run
+- `tools/device/logcat.sh -d`: exit 0, no matching lines (no SCS/XREAL session since boot)
 
 ## Adaptations
 
-None
+- Owner switched the session to unattended at the start (asleep): the learning-mode gates (concept walkthrough, per-step review, commit approval) could not be asked. Explanations went into the learning deck (`artifacts/learning/task-02-walkthrough.html`); the work stays on the local task branch, not merged into `plan/foundations` and not pushed
+- Build outputs use per-run names (`artifacts/builds/scs-{profile}-{UTC}-{pid}.{apk,log}`) instead of `artifacts/build-{profile}.log` / `scs-{profile}.apk`, with a provenance check (the run's own `[SCS.Build]` summary must name exactly this run's new APK path): the owner's task-01 correction (mistake log, testing)
+- `ScsBuild` takes the APK path from a custom `-scsBuildOutput` argument (set by `build.sh`); without it the path is `artifacts/builds/scs-{profile}-{UTC}.apk`
+- Project validation: Core Utils' validation query (`BuildValidator.GetCurrentValidationIssues`) is internal, so `ScsBuild` does not run or log it (reflection rejected as fragile). Instead the rules were read from source: XREAL's Android rules (min API 29, IL2CPP, ARM64, OpenGL ES3) are already set by `ProjectSettingsSetup`; XR Plug-in Management's Run In Background rule failed, so `ProjectSettingsSetup` now sets `PlayerSettings.runInBackground = true` (`ProjectSettings.asset` `runInBackground: 0 -> 1`)
+- `ProjectSettingsSetup` also sets `PlayerSettings.Android.applicationEntry = Activity` (`androidApplicationEntry: 2 -> 1`): the XREAL SDK's `XREALBuildProcessor.OnPreprocessBuild` forces Activity on every build, so the committed GameActivity value never shipped and every build left `ProjectSettings.asset` modified. No APK change. Its natural home is `XrealSettingsSetup` (read-only for this task); move it there when a block owns that file
+- Rig values follow the XREAL SDK's own rig as read (not copied) from its `XR Interaction Setup` prefab, which nests the XR Interaction Toolkit 3.7.0 starter rig (read from the scratch project's package cache): tracking origin Not Specified (the SDK never requests one), camera Y offset 1.36144 m, near/far 0.01/1000 m, Solid Color black. The reference cube sits at that eye height, 1 m ahead
+- Reference cube built from the built-in cube mesh without `CreatePrimitive`, which would add a `BoxCollider` and need the physics module (resolved today only through other packages)
+- No committed EditMode test for contributor ordering: `Assets/SCS/Tests/**` is Do-NOT-Modify here and the test assemblies do not reference `SCS.Editor`; the throwaway-contributor run above stands in, as the Testing section asks. Follow-up: a contributor-ordering EditMode test once a block owns a test asmdef that references `SCS.Editor`
+- `RESEARCH.md` had no dependency ledger; a new section "Project dependency licenses" holds the four rows (columns per ROADMAP convention 9). Packages declared earlier (test-framework, Rider, uGUI, modules) are not back-filled (out of scope). The TMP essentials also contain EmojiOne sprites whose terms were not checked: noted for task-04
+- `logcat.sh` filters `NRSDK` and `XREAL` as assumed XREAL tag names (none seen in the phone buffer); confirm in task-03
+- KB index: besides the new row and the `headless-verification` refresh, `check-kb-index` rewrote `Dec 2026` dates to ISO and dropped the mistake-log categories row (the category tables are indexed by `mistake-log.md`)
+- Not committed, owner's call: `ProjectSettings/SceneTemplateSettings.json` (created by Unity on import, untracked)

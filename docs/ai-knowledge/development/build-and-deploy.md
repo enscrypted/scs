@@ -1,0 +1,124 @@
+---
+last_updated: 2026-12-28
+owner: maintainer
+scope: Building the SCS APK headlessly (dev/release profiles), the generated Bootstrap scene and its contributors, the SDK-less compile check, APK inspection with aapt2, and the tools/device scripts
+---
+
+# Build and deploy
+
+Context: build.sh, ScsBuild, BuildPipeline.BuildPlayer, -executeMethod, -scsBuildOutput, BuildReport, development build, release build, debuggable, BootstrapSceneBuilder, IBootstrapSceneContributor, BootstrapSceneContext, TypeCache, generated scene, XROrigin, TrackedPoseDriver, check-no-sdk-compile.sh, SCS_XREAL, versionDefines, aapt2, dump permissions, dump xmltree, initOrder, INTERNET permission, deploy.sh, device-info.sh, logcat.sh, adb server restart, applicationEntry, Run In Background.
+
+## Overview
+
+One command builds the SCS APK, and the device scripts put it on the phone only after an explicit yes. Everything here was first run on 2026-12-28 (`foundations` `phase-1/task-02-build-and-deploy`); the observations are under [First-run facts](#first-run-facts-2026-12-28). Headless rules that also apply here (Editor lock, exit codes, the intermittent shutdown crash) are in [headless verification](./headless-verification.md).
+
+## Commands
+
+```sh
+export UNITY="<Hub installs location>/6000.0.85f2/Unity.app/Contents/MacOS/Unity"
+tools/unity/build.sh dev                 # Development Build + script debugging
+tools/unity/build.sh release             # no Development Build, no debugging (debug-signed for now)
+tools/unity/check-no-sdk-compile.sh      # a clone without the XREAL SDK still compiles
+tools/device/device-info.sh              # read-only device facts (DEV_SETUP section 11)
+tools/device/deploy.sh dev               # newest dev APK; asks y/N, then adb install -r
+tools/device/logcat.sh [-d] [Tag:L ...]  # SCS.NetBind, Unity, AndroidRuntime:E (+ assumed XREAL tags)
+```
+
+All device scripts take `-s <serial>` (or `ANDROID_SERIAL`); otherwise they use the only connected device and print the `dns-sd` recovery pointer ([device debugging](./device-debugging.md)) when none is listed. Each prints the adb binary and version it uses (two adb binaries fight; DEV_SETUP section 7).
+
+### `build.sh dev|release`
+
+Needs `UNITY`, a closed Editor and the XREAL SDK embedded locally. It runs `-batchmode -nographics -quit -buildTarget Android -executeMethod SCS.Editor.Build.ScsBuild.BuildDevelopment|BuildRelease -scsBuildOutput <apk>`. Every run writes its own `artifacts/builds/scs-{profile}-{UTC timestamp}-{pid}.{apk,log}`, never overwritten or deleted (prune by hand). The run passes only if all of these hold:
+
+- no `error CS` / `Scripts have compiler errors` in this run's log;
+- this run's `[SCS.Build] profile=… result=Succeeded … output=<path>` summary line names exactly the APK path the script chose (the path is new for this run, so an older APK cannot pass);
+- the APK exists and is non-empty;
+- Unity exited 0. A successful BuildReport with a non-zero exit (for example the shutdown crash) is reported as a FAIL and the APK is kept, never masked.
+
+It then prints the APK path, size in bytes and SHA-256. Exit codes: 0 PASS, 1 FAIL, 2 cannot run (usage, `UNITY`, lock). The summary's `reportedSize` is `BuildReport.summary.totalSize`, which is not the APK file size; use the size the script prints.
+
+### What a build does (`ScsBuild`)
+
+1. Fails unless the active target is Android.
+2. `ProjectSettingsSetup.Apply()` (plus the registered XREAL step), so every build uses the reviewed settings.
+3. `BootstrapSceneBuilder.Rebuild()` regenerates the scene; the build passes `Assets/Scenes/Generated/Bootstrap.unity` as `BuildPlayerOptions.scenes`, so `EditorBuildSettings` is never read or changed.
+4. Sets the per-user editor settings to an APK (not an App Bundle or an exported Gradle project).
+5. `BuildPipeline.BuildPlayer` with `BuildOptions.Development | AllowDebugging` (dev) or `None` (release). That is the only difference between the profiles.
+6. Logs the summary line and calls `EditorApplication.Exit(1)` in batchmode when the build failed (with `-quit`, Unity would otherwise exit 0).
+
+## The Bootstrap scene
+
+`BootstrapSceneBuilder` (menu **SCS > Rebuild Bootstrap Scene**, or `-executeMethod SCS.Editor.Build.BootstrapSceneBuilder.Rebuild`) writes the scene to the gitignored `Assets/Scenes/Generated/` (the whole `Assets/Scenes/` folder and `Assets/Scenes.meta` are ignored; root `AGENTS.md` constraint 6, ROADMAP convention 7). It is a build artifact: never edit, commit or merge it. After each run the log lists every object and its components, one line each, which is how two generations are compared:
+
+```text
+  XR Origin [Transform, XROrigin]
+  XR Origin/Camera Offset [Transform]
+  XR Origin/Camera Offset/Main Camera [Transform, Camera, AudioListener, TrackedPoseDriver]
+  SCS [Transform]
+  Reference Cube [Transform, MeshFilter, MeshRenderer]
+```
+
+- **Rig values** follow the XREAL SDK's own rig (its `XR Interaction Setup` prefab nests the XR Interaction Toolkit 3.7 starter rig and sets a solid black background): tracking origin mode Not Specified (the SDK requests none), camera Y offset 1.36144 m, near/far clip 0.01/1000 m, Solid Color black (black is transparent on the optics). Whether XREAL needs a specific origin mode is checked on device in task-03.
+- **Pose**: the legacy `UnityEngine.SpatialTracking.TrackedPoseDriver` (Generic XR Device, Center Eye, rotation and position, Update and Before Render). Move the `XROrigin`, never the tracked camera.
+- **Reference cube**: 0.1 m, 1 m ahead of the starting head position, world-locked, for the 6DoF check. Built from the built-in cube mesh without a collider, so the physics module is not needed.
+
+### Adding objects: `IBootstrapSceneContributor`
+
+A block that needs a permanent component in the scene adds one class in its own files and never edits the builder:
+
+```csharp
+public sealed class MyContributor : IBootstrapSceneContributor   // SCS.Editor.Build
+{
+    public int Order => 100;                                      // ascending; ties by type name
+    public void Contribute(BootstrapSceneContext context)         // Scene, Origin, Camera, ScsRoot
+    {
+        var go = new GameObject("My Component");
+        go.transform.SetParent(context.ScsRoot.transform, false);
+    }
+}
+```
+
+The class needs a public parameterless constructor and must compile into an assembly that references `SCS.Editor` (an Editor-only assembly). The builder finds it with `TypeCache.GetTypesDerivedFrom<IBootstrapSceneContributor>()`, logs `[SCS] Bootstrap contributor <type> (Order n)`, and an exception in `Contribute` fails the scene build and therefore the build. Dev-only probes use a `[RuntimeInitializeOnLoadMethod]` driver instead (ROADMAP convention 7).
+
+## Compiles without the XREAL SDK
+
+`check-no-sdk-compile.sh` copies the project (without `Library/`, `Temp/`, `Logs/`, `UserSettings/`, build folders, generated scenes and `Packages/com.xreal.xr/`) to a `mktemp` directory outside the repo, imports it for Android into an empty `Library/`, and deletes the copy; the log stays in `artifacts/no-sdk-runs/`. It passes when the log has no compile errors, `SCS.Editor.dll` and `SCS.Runtime.dll` were built, `SCS.XREAL.dll` and `SCS.XREAL.Editor.dll` were not (`SCS_XREAL` undefined), the copy's `packages-lock.json` lists `com.unity.xr.core-utils`, `com.unity.xr.management` and `com.unity.xr.legacyinputhelpers` at depth 0 without `com.xreal.xr`, and Unity exited 0. The normal build cannot prove this, because the SDK is always present there. Re-run it in any block that adds a reference to XREAL code or an XR package.
+
+## Inspecting an APK
+
+`aapt2` ships with the Unity Android module (`<editor>/PlaybackEngines/AndroidPlayer/SDK/build-tools/<version>/aapt2`; 36.0.0 here):
+
+```sh
+aapt2 dump permissions <apk>                          # the permissions that really shipped
+aapt2 dump xmltree --file AndroidManifest.xml <apk>   # merged manifest: providers, initOrder, debuggable
+aapt2 dump badging <apk>                              # package, versions, SDK levels, application-debuggable
+```
+
+Check on every tested build: the permission list (record it; root constraint 1), `io.github.enscrypted.scs.xreal.GlassesNetworkBinder` with `initOrder` 1000, above XREAL's `GlassesInitProvider` (100), and `debuggable=true` only in development builds. Keep the dumps as text next to the build (for example under the gitignored `artifacts/apk-dumps/`).
+
+## Device scripts: safety rules
+
+- `device-info.sh` runs only `getprop`, `dumpsys package` and `ip -4 addr show eth0`. Glasses firmware cannot be read over adb; read it on the glasses and record it by hand.
+- `deploy.sh` shows the device, the package (and its installed version), the APK path, size and SHA-256, and installs only on an explicit `y`; anything else, including empty input, exits 1 without installing. It never runs `adb tcpip`/`adb usb` and never passes `-g` (the app requests its permissions). Agents answer `y` only after the owner's OK for that install (root constraint 12). It installs only; launch from Control Glasses.
+- `logcat.sh` is read-only. `SCS.NetBind`, `Unity` and `AndroidRuntime` are confirmed tags; `NRSDK` and `XREAL` are assumed names for XREAL's own tags and were not seen yet.
+
+## First-run facts (2026-12-28)
+
+Single observations, not benchmarks: an Apple silicon Mac on macOS 15.3, Unity 6000.0.85f2 (AGP 9.1.1 / Gradle 9.3.1 per DEV_SETUP 8a), XREAL SDK 3.1.9 Preview embedded, main checkout with a warm `Library/`, run by an agent in its command sandbox.
+
+- **Builds**: `build.sh dev` and `build.sh release` passed with Unity exit 0. ScsBuild summary durations 39–62 s; the first dev build (62 s) followed a scratch project's earlier builds on this machine, so it was not a cold Gradle cache. APK sizes: dev 40,577,866 bytes, release 27,594,936 bytes. BuildReport warnings came from the XREAL package (`CS0618` obsolete APIs) and IL2CPP's own C sources; none from SCS code.
+- **Permissions (aapt2)**: release ships `HIGH_SAMPLING_RATE_SENSORS`, `FOREGROUND_SERVICE` (XREAL) and `ACCESS_NETWORK_STATE`, `ACCESS_LOCAL_NETWORK` (`ScsGlassesNet.androidlib`). Dev ships the same plus `INTERNET`. **The XREAL AARs do not add `INTERNET` here**; Unity adds it to Development Builds. With `forceInternetPermission = false`, a release build has no `INTERNET`, which the XREAL SDK's socket to the glasses is believed to need (constraint 1 notes): check a release build on device before relying on it.
+- **Providers (aapt2 xmltree, both APKs identical)**: `GlassesNetworkBinder` `initOrder` 1000; XREAL `GlassesInitProvider` 100; XREAL `com.xreal.evapro.autologcat.AutoLogProvider` default order. `debuggable=true` only in dev. Activity: `com.unity3d.player.UnityPlayerActivity`; minSdk 29, targetSdk 36, `arm64-v8a` only.
+- **XREAL forces Activity**: XREAL's `XREALBuildProcessor.OnPreprocessBuild` sets `PlayerSettings.Android.applicationEntry = Activity` on every build. `ProjectSettingsSetup` now sets the same value, so a build leaves `ProjectSettings.asset` unchanged.
+- **Run In Background**: XR Plug-in Management registers a project-validation warning when Run In Background is off (head-locked rendering when focus is lost); `ProjectSettingsSetup` turns it on. Core Utils' validation query (`BuildValidator.GetCurrentValidationIssues`) is internal, so builds do not list validation issues; the XREAL Android rules (min API 29, IL2CPP, ARM64, OpenGL ES3) were checked against the source and are all set by `ProjectSettingsSetup`.
+- **adb server restarts during builds**: after the builds, the Homebrew adb server was gone (`daemon not running; starting now`); the wireless device reappeared through mDNS within about 10 s. Unity's build uses its bundled adb, which matches the two-adb gotcha in DEV_SETUP section 7.
+- **SDK-less copy without direct package declarations**: 21 compile errors (`Unity.XR` / `UnityEngine.SpatialTracking` not found in `SCS.Editor`), because `com.unity.xr.core-utils` and `com.unity.xr.management` were resolved only through the XREAL package.
+
+## Related Documentation
+
+- [Headless verification](./headless-verification.md): batchmode rules, exit codes, Editor lock, shutdown crash
+- [Device debugging](./device-debugging.md): wireless adb, mDNS recovery, Android 17 glasses-link diagnosis
+- [DEV_SETUP.md](../../../DEV_SETUP.md): toolchain, adb, Android 17 workarounds (section 8a)
+- [RESEARCH.md](../../../RESEARCH.md): dependency licenses
+
+Last Updated: 2026-12-28
