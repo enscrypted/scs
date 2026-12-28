@@ -20,11 +20,11 @@ tools/unity/build.sh dev                 # Development Build + script debugging
 tools/unity/build.sh release             # no Development Build, no debugging (debug-signed for now)
 tools/unity/check-no-sdk-compile.sh      # a clone without the XREAL SDK still compiles
 tools/device/device-info.sh              # read-only device facts (DEV_SETUP section 11)
-tools/device/deploy.sh dev               # newest dev APK; asks y/N, then adb install -r
+tools/device/deploy.sh dev               # newest dev APK build.sh passed; asks y/N, then adb install -r
 tools/device/logcat.sh [-d] [Tag:L ...]  # SCS.NetBind, Unity, AndroidRuntime:E (+ assumed XREAL tags)
 ```
 
-All device scripts take `-s <serial>` (or `ANDROID_SERIAL`); otherwise they use the only connected device and print the `dns-sd` recovery pointer ([device debugging](./device-debugging.md)) when none is listed. Each prints the adb binary and version it uses (two adb binaries fight; DEV_SETUP section 7).
+All device scripts take `-s <serial>` (or `ANDROID_SERIAL`); otherwise they use the only connected device and print the `dns-sd` recovery pointer ([device debugging](./device-debugging.md)) when none is listed. One phone can be listed twice (its mDNS name and `ip:port`); then pass `-s`. They refuse a device whose `adb get-state` is not `device`. Each prints the adb binary and version it uses (two adb binaries fight; DEV_SETUP section 7).
 
 ### `build.sh dev|release`
 
@@ -35,7 +35,7 @@ Needs `UNITY`, a closed Editor and the XREAL SDK embedded locally. It runs `-bat
 - the APK exists and is non-empty;
 - Unity exited 0. A successful BuildReport with a non-zero exit (for example the shutdown crash) is reported as a FAIL and the APK is kept, never masked.
 
-It then prints the APK path, size in bytes and SHA-256. Exit codes: 0 PASS, 1 FAIL, 2 cannot run (usage, `UNITY`, lock). The summary's `reportedSize` is `BuildReport.summary.totalSize`, which is not the APK file size; use the size the script prints.
+It then prints the APK path, size in bytes and SHA-256, and writes the pass record `<apk>.sha256` (only a PASS writes one; `deploy.sh` requires it). Exit codes: 0 PASS, 1 FAIL, 2 cannot run (usage, `UNITY`, lock). The summary's `reportedSize` is `BuildReport.summary.totalSize`, which is not the APK file size; use the size the script prints.
 
 ### What a build does (`ScsBuild`)
 
@@ -43,7 +43,7 @@ It then prints the APK path, size in bytes and SHA-256. Exit codes: 0 PASS, 1 FA
 2. `ProjectSettingsSetup.Apply()` (plus the registered XREAL step), so every build uses the reviewed settings.
 3. `BootstrapSceneBuilder.Rebuild()` regenerates the scene; the build passes `Assets/Scenes/Generated/Bootstrap.unity` as `BuildPlayerOptions.scenes`, so `EditorBuildSettings` is never read or changed.
 4. Sets the per-user editor settings to an APK (not an App Bundle or an exported Gradle project).
-5. `BuildPipeline.BuildPlayer` with `BuildOptions.Development | AllowDebugging` (dev) or `None` (release). That is the only difference between the profiles.
+5. `BuildPipeline.BuildPlayer` with `BuildOptions.Development | AllowDebugging` (dev) or `None` (release). That is the only option SCS sets differently. The resulting APKs also differ in what Unity adds for Development Builds: `debuggable=true` and the `INTERNET` permission (see [First-run facts](#first-run-facts-2026-12-28)).
 6. Logs the summary line and calls `EditorApplication.Exit(1)` in batchmode when the build failed (with `-quit`, Unity would otherwise exit 0).
 
 ## The Bootstrap scene
@@ -58,7 +58,7 @@ It then prints the APK path, size in bytes and SHA-256. Exit codes: 0 PASS, 1 FA
   Reference Cube [Transform, MeshFilter, MeshRenderer]
 ```
 
-- **Rig values** follow the XREAL SDK's own rig (its `XR Interaction Setup` prefab nests the XR Interaction Toolkit 3.7 starter rig and sets a solid black background): tracking origin mode Not Specified (the SDK requests none), camera Y offset 1.36144 m, near/far clip 0.01/1000 m, Solid Color black (black is transparent on the optics). Whether XREAL needs a specific origin mode is checked on device in task-03.
+- **Rig values** follow the XREAL SDK's own rig (its `XR Interaction Setup` prefab nests the XR Interaction Toolkit 3.7 starter rig and sets a solid black background): tracking origin mode Not Specified (the SDK requests none), camera Y offset 1.36144 m, near/far clip 0.01/1000 m, Solid Color black (black is transparent on the optics). `XROrigin` applies the camera Y offset only at runtime and only when the device reports a Device (or Unbounded) origin; the saved scene has `Camera Offset` at y = 0. So the reference cube is at eye height only in that case: check the origin mode and the cube's height on device in task-03.
 - **Pose**: the legacy `UnityEngine.SpatialTracking.TrackedPoseDriver` (Generic XR Device, Center Eye, rotation and position, Update and Before Render). Move the `XROrigin`, never the tracked camera.
 - **Reference cube**: 0.1 m, 1 m ahead of the starting head position, world-locked, for the 6DoF check. Built from the built-in cube mesh without a collider, so the physics module is not needed.
 
@@ -99,19 +99,19 @@ Check on every tested build: the permission list (record it; root constraint 1),
 ## Device scripts: safety rules
 
 - `device-info.sh` runs only `getprop`, `dumpsys package` and `ip -4 addr show eth0`. Glasses firmware cannot be read over adb; read it on the glasses and record it by hand.
-- `deploy.sh` shows the device, the package (and its installed version), the APK path, size and SHA-256, and installs only on an explicit `y`; anything else, including empty input, exits 1 without installing. It never runs `adb tcpip`/`adb usb` and never passes `-g` (the app requests its permissions). Agents answer `y` only after the owner's OK for that install (root constraint 12). It installs only; launch from Control Glasses.
+- `deploy.sh dev|release` offers only the newest APK with a `build.sh` pass record whose SHA-256 still matches (no arbitrary APK paths, nothing from a failed run). It shows the device, the package (and its installed version), the APK path, size and SHA-256, and installs only on an explicit `y`; anything else, including empty input, exits 1 without installing. The prompt reads stdin, so the gate for agents is the rule, not the script: never answer `y` without the owner's OK. It never runs `adb tcpip`/`adb usb` and never passes `-g` (the app requests its permissions). Agents answer `y` only after the owner's OK for that install (root constraint 12). It installs only; launch from Control Glasses.
 - `logcat.sh` is read-only. `SCS.NetBind`, `Unity` and `AndroidRuntime` are confirmed tags; `NRSDK` and `XREAL` are assumed names for XREAL's own tags and were not seen yet.
 
 ## First-run facts (2026-12-28)
 
 Single observations, not benchmarks: an Apple silicon Mac on macOS 15.3, Unity 6000.0.85f2 (AGP 9.1.1 / Gradle 9.3.1 per DEV_SETUP 8a), XREAL SDK 3.1.9 Preview embedded, main checkout with a warm `Library/`, run by an agent in its command sandbox.
 
-- **Builds**: `build.sh dev` and `build.sh release` passed with Unity exit 0. ScsBuild summary durations 39–62 s; the first dev build (62 s) followed a scratch project's earlier builds on this machine, so it was not a cold Gradle cache. APK sizes: dev 40,577,866 bytes, release 27,594,936 bytes. BuildReport warnings came from the XREAL package (`CS0618` obsolete APIs) and IL2CPP's own C sources; none from SCS code.
+- **Builds**: `build.sh dev` and `build.sh release` passed with Unity exit 0. ScsBuild summary durations from 3 builds: 62 s, 39 s, 39 s (the first a dev build after a scratch project's earlier builds on this machine, so not a cold Gradle cache); not a benchmark. APK sizes: dev 40,577,866 bytes, release 27,594,936 bytes. BuildReport warnings came from the XREAL package (`CS0618` obsolete APIs) and IL2CPP's own C sources; none from SCS code.
 - **Permissions (aapt2)**: release ships `HIGH_SAMPLING_RATE_SENSORS`, `FOREGROUND_SERVICE` (XREAL) and `ACCESS_NETWORK_STATE`, `ACCESS_LOCAL_NETWORK` (`ScsGlassesNet.androidlib`). Dev ships the same plus `INTERNET`. **The XREAL AARs do not add `INTERNET` here**; Unity adds it to Development Builds. With `forceInternetPermission = false`, a release build has no `INTERNET`, which the XREAL SDK's socket to the glasses is believed to need (constraint 1 notes): check a release build on device before relying on it.
 - **Providers (aapt2 xmltree, both APKs identical)**: `GlassesNetworkBinder` `initOrder` 1000; XREAL `GlassesInitProvider` 100; XREAL `com.xreal.evapro.autologcat.AutoLogProvider` default order. `debuggable=true` only in dev. Activity: `com.unity3d.player.UnityPlayerActivity`; minSdk 29, targetSdk 36, `arm64-v8a` only.
 - **XREAL forces Activity**: XREAL's `XREALBuildProcessor.OnPreprocessBuild` sets `PlayerSettings.Android.applicationEntry = Activity` on every build. `ProjectSettingsSetup` now sets the same value, so a build leaves `ProjectSettings.asset` unchanged.
 - **Run In Background**: XR Plug-in Management registers a project-validation warning when Run In Background is off (head-locked rendering when focus is lost); `ProjectSettingsSetup` turns it on. Core Utils' validation query (`BuildValidator.GetCurrentValidationIssues`) is internal, so builds do not list validation issues; the XREAL Android rules (min API 29, IL2CPP, ARM64, OpenGL ES3) were checked against the source and are all set by `ProjectSettingsSetup`.
-- **adb server restarts during builds**: after the builds, the Homebrew adb server was gone (`daemon not running; starting now`); the wireless device reappeared through mDNS within about 10 s. Unity's build uses its bundled adb, which matches the two-adb gotcha in DEV_SETUP section 7.
+- **adb server restarts during builds**: after the builds, the Homebrew adb server was gone (`daemon not running; starting now`); the wireless device reappeared through mDNS after a short wait (one observation; not timed: listed after an 8 s `sleep`). Unity's build uses its bundled adb, which matches the two-adb gotcha in DEV_SETUP section 7.
 - **SDK-less copy without direct package declarations**: 21 compile errors (`Unity.XR` / `UnityEngine.SpatialTracking` not found in `SCS.Editor`), because `com.unity.xr.core-utils` and `com.unity.xr.management` were resolved only through the XREAL package.
 
 ## Related Documentation

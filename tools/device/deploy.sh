@@ -1,49 +1,62 @@
 #!/bin/sh
-# Installs an SCS APK on the phone over wireless adb, only after an explicit "y" (root AGENTS.md
-# constraint 12: agents ask the owner before any install). It never runs adb tcpip or adb usb (both
-# restart adbd and drop the wireless link) and never pre-grants permissions (-g): the app asks for
-# them itself. It installs only; launch from Control Glasses.
+# Installs the newest SCS APK that tools/unity/build.sh passed, over wireless adb, only after an
+# explicit "y" (root AGENTS.md constraint 12: agents ask the owner before any install). It never runs
+# adb tcpip or adb usb (both restart adbd and drop the wireless link) and never pre-grants
+# permissions (-g): the app asks for them itself. It installs only; launch from Control Glasses.
 # See docs/ai-knowledge/development/build-and-deploy.md.
 #
-# Usage: tools/device/deploy.sh [-s <serial>] <apk | dev | release>
-#   dev|release picks the newest artifacts/builds/scs-{profile}-*.apk made by tools/unity/build.sh.
+# Usage: tools/device/deploy.sh [-s <serial>] dev|release
+#   Picks the newest artifacts/builds/scs-{profile}-*.apk that has the {apk}.sha256 pass record
+#   build.sh writes only on PASS, and checks the APK still matches it. APKs from failed runs, or
+#   from anywhere else, are never offered.
 #   Without -s it uses ANDROID_SERIAL, or the only connected device.
-# Exit: 0 installed, 1 install failed or declined, 2 bad arguments, no APK or no single device
+# Exit: 0 installed, 1 install failed or declined, 2 bad arguments, no passed APK or no single device
 set -u
 
 SCS_PACKAGE=io.github.enscrypted.scs
 
 usage() {
-  echo "usage: $0 [-s <serial>] <apk | dev | release>" >&2
+  echo "usage: $0 [-s <serial>] dev|release" >&2
   exit 2
 }
 
 SCS_ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd) || exit 2
 
 serial=${ANDROID_SERIAL:-}
-target=
+profile=
 while [ $# -gt 0 ]; do
   case $1 in
     -s) [ $# -ge 2 ] && [ -n "$2" ] || usage; serial=$2; shift 2 ;;
-    -*) usage ;;
-    *) [ -z "$target" ] || usage; target=$1; shift ;;
+    dev|release) [ -z "$profile" ] || usage; profile=$1; shift ;;
+    *) usage ;;
   esac
 done
-[ -n "$target" ] || usage
+[ -n "$profile" ] || usage
 
-case $target in
-  dev|release)
-    # Run names start with a UTC timestamp, so the last name in sort order is the newest build.
-    apk=$(ls "$SCS_ROOT"/artifacts/builds/scs-"$target"-*.apk 2>/dev/null | sort | tail -n 1)
-    if [ -z "$apk" ]; then
-      echo "error: no $target APK in artifacts/builds/; run tools/unity/build.sh $target first" >&2
-      exit 2
+sha256_of() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+  else
+    sha256sum "$1" | cut -d ' ' -f 1
+  fi
+}
+
+# Run names start with a UTC timestamp, so reverse name order is newest first.
+apk=$(ls "$SCS_ROOT"/artifacts/builds/scs-"$profile"-*.apk 2>/dev/null | sort -r |
+  while IFS= read -r candidate; do
+    if [ -s "$candidate.sha256" ]; then
+      printf '%s\n' "$candidate"
+      break
     fi
-    ;;
-  *) apk=$target ;;
-esac
-if [ ! -s "$apk" ]; then
-  echo "error: not an APK file: $apk" >&2
+  done)
+if [ -z "$apk" ]; then
+  echo "error: no $profile APK that tools/unity/build.sh passed in artifacts/builds/; run build.sh $profile" >&2
+  exit 2
+fi
+sha=$(sha256_of "$apk")
+recorded=$(cut -d ' ' -f 1 "$apk.sha256")
+if [ "$sha" != "$recorded" ]; then
+  echo "error: $apk no longer matches its pass record ($apk.sha256); rebuild it" >&2
   exit 2
 fi
 
@@ -59,25 +72,25 @@ if [ -z "$serial" ]; then
     exit 2
   fi
   if [ "$count" -gt 1 ]; then
-    echo "error: $count devices connected; pick one with -s:" >&2
-    printf '  %s\n' $devices >&2
+    echo "error: $count devices connected (one phone can appear twice: mDNS name and ip:port); pick one with -s:" >&2
+    printf '%s\n' "$devices" | sed 's/^/  /' >&2
     exit 2
   fi
   serial=$devices
 fi
+state=$(adb -s "$serial" get-state 2>/dev/null)
+if [ "$state" != device ]; then
+  echo "error: device $serial is not ready (state: ${state:-unreachable})" >&2
+  exit 2
+fi
 
 model=$(adb -s "$serial" shell getprop ro.product.model 2>/dev/null | tr -d '\r')
 installed=$(adb -s "$serial" shell dumpsys package "$SCS_PACKAGE" 2>/dev/null | tr -d '\r' | sed -n 's/^ *versionName=//p' | head -n 1)
-if command -v shasum >/dev/null 2>&1; then
-  sha=$(shasum -a 256 "$apk" | cut -d ' ' -f 1)
-else
-  sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
-fi
 
-echo "device:  $serial ($model)"
+echo "device:  $serial (${model:-model unknown})"
 echo "package: $SCS_PACKAGE (installed now: ${installed:-not installed})"
 echo "apk:     $apk"
-echo "         $(wc -c < "$apk" | tr -d ' ') bytes, sha256 $sha"
+echo "         $(wc -c < "$apk" | tr -d ' ') bytes, sha256 $sha (matches its build.sh pass record)"
 printf 'Install this APK on this device (adb install -r)? [y/N] '
 read -r answer || answer=
 case $answer in

@@ -41,11 +41,16 @@ if [ -z "$serial" ]; then
     exit 2
   fi
   if [ "$count" -gt 1 ]; then
-    echo "error: $count devices connected; pick one with -s:" >&2
-    printf '  %s\n' $devices >&2
+    echo "error: $count devices connected (one phone can appear twice: mDNS name and ip:port); pick one with -s:" >&2
+    printf '%s\n' "$devices" | sed 's/^/  /' >&2
     exit 2
   fi
   serial=$devices
+fi
+state=$(adb -s "$serial" get-state 2>/dev/null)
+if [ "$state" != device ]; then
+  echo "error: device $serial is not ready (state: ${state:-unreachable})" >&2
+  exit 2
 fi
 
 echo "device: $serial; tags: $TAGS" >&2

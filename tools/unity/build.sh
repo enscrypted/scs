@@ -7,7 +7,8 @@
 #   Needs UNITY (the 6000.0.85f2 editor binary), a closed Editor and the XREAL SDK embedded locally.
 #   Each run writes artifacts/builds/scs-{profile}-{UTC timestamp}-{pid}.{apk,log} at the repo root
 #   (gitignored; never overwritten or deleted). The APK counts only if this run's ScsBuild summary
-#   names exactly that path and the file did not exist before the run.
+#   names exactly that path and the file did not exist before the run. Only a PASS writes
+#   {apk}.sha256, which tools/device/deploy.sh requires.
 # Exit: 0 PASS (result=Succeeded for this run's APK, no compile errors, Unity exit 0)
 #       1 FAIL (build failed, compile errors, missing or foreign APK, or a non-zero Unity exit)
 #       2 cannot run (usage, UNITY unset, project locked)
@@ -97,6 +98,8 @@ if command -v shasum >/dev/null 2>&1; then
 else
   sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
 fi
+# The pass record: only a PASS writes it, and deploy.sh installs only APKs that have one.
+printf '%s  %s\n' "$sha" "$(basename "$apk")" > "$apk.sha256" || exit 1
 echo "PASS: $profile APK $apk"
 echo "  size: $size bytes"
-echo "  sha256: $sha"
+echo "  sha256: $sha (recorded in $apk.sha256)"

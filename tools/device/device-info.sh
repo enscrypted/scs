@@ -5,7 +5,7 @@
 #
 # Usage: tools/device/device-info.sh [-s <serial>]
 #   Without -s it uses ANDROID_SERIAL, or the only connected device.
-# Exit: 0 printed, 2 no single device or bad arguments
+# Exit: 0 printed, 1 the device stopped answering, 2 no single ready device or bad arguments
 set -u
 
 SCS_PACKAGE=io.github.enscrypted.scs
@@ -37,11 +37,16 @@ if [ -z "$serial" ]; then
     exit 2
   fi
   if [ "$count" -gt 1 ]; then
-    echo "error: $count devices connected; pick one with -s:" >&2
-    printf '  %s\n' $devices >&2
+    echo "error: $count devices connected (one phone can appear twice: mDNS name and ip:port); pick one with -s:" >&2
+    printf '%s\n' "$devices" | sed 's/^/  /' >&2
     exit 2
   fi
   serial=$devices
+fi
+state=$(adb -s "$serial" get-state 2>/dev/null)
+if [ "$state" != device ]; then
+  echo "error: device $serial is not ready (state: ${state:-unreachable})" >&2
+  exit 2
 fi
 
 sh_adb() {
@@ -59,8 +64,13 @@ version_of() {
   fi
 }
 
+model=$(sh_adb getprop ro.product.model)
+if [ -z "$model" ]; then
+  echo "error: could not read ro.product.model from $serial (device went offline?)" >&2
+  exit 1
+fi
 echo "device: $serial"
-echo "model: $(sh_adb getprop ro.product.model) ($(sh_adb getprop ro.product.manufacturer))"
+echo "model: $model ($(sh_adb getprop ro.product.manufacturer))"
 echo "fingerprint: $(sh_adb getprop ro.build.fingerprint)"
 echo "android: $(sh_adb getprop ro.build.version.release) (SDK $(sh_adb getprop ro.build.version.sdk)), security patch $(sh_adb getprop ro.build.version.security_patch)"
 echo "Control Glasses ($CONTROL_GLASSES_PACKAGE): $(version_of "$CONTROL_GLASSES_PACKAGE")"
