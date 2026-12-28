@@ -41,6 +41,7 @@ Runs on 2026-12-27 in the task worktree (no XREAL SDK; agent command sandbox, ne
 - With the XREAL SDK provisioned in the worktree (owner-run copy) and outside the agent sandbox: rung-1 import 0 compile errors, all 7 SCS assemblies built incl. `SCS.XREAL` and `SCS.XREAL.Editor` (existing code still compiles), Unity exit 132 again; `run-tests.sh EditMode` `PASS: 61 tests (… Unity exit 0)`, `run-tests.sh PlayMode` `PASS: 1 tests (… Unity exit 0)`
 - Rung-1 import of the unchanged plan-branch code (= master) in the main checkout, with the SDK: Unity exit 0, 0 compile errors. The worktree's exit-132 crash stack matches a 2026-12-24 GUI crash from before this block
 - Crash A/B (outside the sandbox, 10 forced-recompile imports each): master code 0/10, a throwaway copy with this block's code 0/10, the task branch 0/10; 36 consecutive clean plain imports after the last crash. The 5 crashes clustered while another heavy process ran beside batchmode; cause unknown (KB first-run facts)
+- After the per-run results change (owner correction): `run-tests.sh EditMode` `PASS: 61 tests (… Unity exit 0)`, `run-tests.sh PlayMode` `PASS: 1 tests (… Unity exit 0)`, zero-test filter `FAIL: no test executed`; with a stub `UNITY` that drops an old results file at the requested path: `FAIL: … is not from this run`; a non-numeric count: `FAIL: could not read the <test-run> counts`
 
 ## Adaptations
 
@@ -50,4 +51,5 @@ Runs on 2026-12-27 in the task worktree (no XREAL SDK; agent command sandbox, ne
 - Step 3's in-Editor Test Runner demo was not shown: the owner was away; the headless runs above stand in until the owner opens the Test Runner
 - KB correction: compile errors exit 1 (batchmode aborts before the runner starts), not 3 as the doc stated from the runner source
 - `SCS-Unity-Project/AGENTS.md`: besides the reference-direction section, the scope summary now lists the new assemblies, and the layout line for `SCS.Core` says engine-free without "where possible" (ROADMAP section 2 rule 4)
+- Owner correction after the first commit: fixed result paths with "delete the old XML first" were replaced by per-run files (`artifacts/test-runs/{platform}-{UTC timestamp}-{pid}.{xml,log}`, never deleted) and a provenance check (the file did not exist before launch; the XML `start-time` is not earlier than the launch). Logged in the mistake log (testing)
 - Follow-up for the owner (root AGENTS.md is not changed by this block): "Key commands" says "no wrapper scripts or tests exist yet"; suggested line: "Tests: `tools/unity/run-tests.sh EditMode|PlayMode` (parses the results XML; details in headless-verification.md)"

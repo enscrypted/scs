@@ -30,12 +30,12 @@ tools/unity/run-tests.sh PlayMode                    # rung 3 (Editor PlayMode, 
 tools/unity/run-tests.sh EditMode --filter SCS.Tests.EditMode.Versioning   # passed to -testFilter
 ```
 
-It refuses to start without `UNITY` or while `SCS-Unity-Project/Temp/UnityLockfile` exists (and says whether a process holds the lock or it is stale), deletes the previous results file, runs Unity without `-quit` (`-nographics` for EditMode only), writes `artifacts/{editmode,playmode}.{xml,log}` at the repo root, and judges the run from the XML. Output and exit status:
+It refuses to start without `UNITY` or while `SCS-Unity-Project/Temp/UnityLockfile` exists (and says whether a process holds the lock or it is stale), runs Unity without `-quit` (`-nographics` for EditMode only), and judges the run from the XML. Every run writes its own files, `artifacts/test-runs/{editmode|playmode}-{UTC timestamp}-{pid}.{xml,log}` at the repo root, which are never overwritten or deleted (prune the gitignored folder by hand when it grows). Before reading the counts it checks that the XML belongs to this run: the file did not exist before launch, and its `<test-run start-time>` (UTC) is not earlier than the launch time. Output and exit status:
 
 | Script exit | Printed | Meaning |
 |---|---|---|
 | 0 | `PASS: N tests (total=… passed=… failed=0 skipped=…; Unity exit 0)` | `total > 0`, `passed > 0`, `failed = 0` and Unity exit 0 |
-| 1 | `FAIL: …` | Failures, no test executed, no or unreadable XML, or a non-zero Unity exit even with a clean XML |
+| 1 | `FAIL: …` | Failures, no test executed, no, foreign (`not from this run`) or unreadable XML, or a non-zero Unity exit even with a clean XML |
 | 2 | `usage:` / `error:` | Bad arguments, `UNITY` unset or not executable, project locked |
 
 Shared helpers (locate Unity, lock check, artifacts folder) are in `tools/unity/unity-env.sh`, which later scripts source. Report the printed counts, not just "tests pass".
@@ -44,21 +44,22 @@ Shared helpers (locate Unity, lock check, artifacts folder) are in `tools/unity/
 
 ```bash
 P="$PWD/SCS-Unity-Project"; mkdir -p artifacts          # artifacts/ is gitignored
+RUN=$(date -u +%Y%m%dT%H%M%SZ)   # one name per run: never reuse a results path (run-tests.sh does this for rungs 2-3)
 
 # Rung 1: import + compile (also creates .meta files for new assets)
 "$UNITY" -batchmode -nographics -quit -projectPath "$P" -logFile artifacts/import.log
 
 # Rung 2: EditMode tests. Do NOT pass -quit: the runner exits by itself
 "$UNITY" -batchmode -nographics -projectPath "$P" -runTests -testPlatform EditMode \
-  -testResults "$PWD/artifacts/editmode.xml" -logFile artifacts/editmode.log
+  -testResults "$PWD/artifacts/editmode-$RUN.xml" -logFile "artifacts/editmode-$RUN.log"
 
 # Rung 3: PlayMode tests in the Editor (omit -nographics if rendering is involved)
 "$UNITY" -batchmode -projectPath "$P" -runTests -testPlatform PlayMode \
-  -testResults "$PWD/artifacts/playmode.xml" -logFile artifacts/playmode.log
+  -testResults "$PWD/artifacts/playmode-$RUN.xml" -logFile "artifacts/playmode-$RUN.log"
 
 # Player tests on the phone (builds and installs a player: ask first, see root constraint 12)
 "$UNITY" -batchmode -projectPath "$P" -runTests -testPlatform Android -buildTarget Android \
-  -testResults "$PWD/artifacts/device.xml" -playerHeartbeatTimeout 600 -logFile artifacts/device.log
+  -testResults "$PWD/artifacts/device-$RUN.xml" -playerHeartbeatTimeout 600 -logFile "artifacts/device-$RUN.log"
 ```
 
 Other runner options: `-testFilter`, `-testCategory`, `-assemblyNames`, `-runSynchronously` (EditMode), `-orderedTestListFile`, `-testSettingsFile`, `-randomOrderSeed`, `-retry`, `-repeat` ([Test Framework 1.4 command line](https://docs.unity3d.com/Packages/com.unity.test-framework@1.4/manual/reference-command-line.html)). An Android build needs an Editor build script invoked with `-executeMethod` (none exists yet).
@@ -68,7 +69,7 @@ Other runner options: `-testFilter`, `-testCategory`, `-assemblyNames`, `-runSyn
 From the Test Framework source (`Executer.cs` in 1.4.6, [mirror](https://github.com/needle-mirror/com.unity.test-framework)), not from its docs: `0` ok, `2` tests failed, `3` run error (including compile errors), `4` platform not found. A run in which **no test executed also exits 0**, so a typo in `-testFilter` or a missing test assembly looks like a pass. Always parse the NUnit XML:
 
 ```sh
-xml=artifacts/editmode.xml
+xml=artifacts/test-runs/editmode-<run>.xml   # the file the run itself named
 total=$(sed -n 's/.*<test-run [^>]*total="\([0-9]*\)".*/\1/p' "$xml" | head -n 1)
 failed=$(sed -n 's/.*<test-run [^>]*failed="\([0-9]*\)".*/\1/p' "$xml" | head -n 1)
 if [ -n "$total" ] && [ "$total" -gt 0 ] && [ "${failed:-1}" -eq 0 ]; then

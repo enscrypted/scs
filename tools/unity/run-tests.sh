@@ -5,9 +5,11 @@
 #
 # Usage: tools/unity/run-tests.sh EditMode|PlayMode [--filter <testFilter>]
 #   Needs UNITY (the 6000.0.85f2 editor binary) and a closed Editor.
-#   Writes artifacts/editmode.{xml,log} or artifacts/playmode.{xml,log} at the repo root.
+#   Each run writes artifacts/test-runs/{editmode|playmode}-{UTC timestamp}-{pid}.{xml,log} at the
+#   repo root (gitignored; never overwritten or deleted) and reads only its own XML, after checking that
+#   the XML's start-time is not earlier than this run's launch.
 # Exit: 0 PASS (total > 0, passed > 0, failed = 0, Unity exit 0)
-#       1 FAIL (failures, no test executed, missing or unreadable XML, or a non-zero Unity exit)
+#       1 FAIL (failures, no test executed, missing, foreign or unreadable XML, or a non-zero Unity exit)
 #       2 cannot run (usage, UNITY unset, project locked)
 set -u
 
@@ -44,10 +46,19 @@ scs_require_unity || exit 2
 scs_require_unlocked || exit 2
 scs_make_artifacts_dir || exit 2
 
-xml="$SCS_ARTIFACTS/$name.xml"
-log="$SCS_ARTIFACTS/$name.log"
-# A results file left by an earlier run must never be read as this run's result.
-rm -f "$xml"
+# Every run writes its own results and log, never reused or deleted, so no other run's file can be
+# mistaken for this one's. The UTC timestamp sorts the files; the PID separates runs in the same second.
+runs_dir="$SCS_ARTIFACTS/test-runs"
+mkdir -p "$runs_dir" || exit 2
+run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+xml="$runs_dir/$name-$run_id.xml"
+log="$runs_dir/$name-$run_id.log"
+if [ -e "$xml" ] || [ -e "$log" ]; then
+  echo "error: results for run $run_id already exist in $runs_dir" >&2
+  exit 2
+fi
+# Same format as the NUnit start-time attribute (UTC), so the two compare as plain text.
+launched=$(date -u '+%Y-%m-%d %H:%M:%S')
 
 # No -quit: with -runTests the runner exits by itself, and -quit can exit before the XML is written.
 set -- -batchmode -projectPath "$SCS_PROJECT" -runTests -testPlatform "$platform" \
@@ -66,14 +77,27 @@ if [ ! -s "$xml" ]; then
 fi
 
 attr() {
-  sed -n "s/.*<test-run [^>]*$1=\"\([0-9]*\)\".*/\1/p" "$xml" | head -n 1
+  sed -n "s/.*<test-run [^>]*$1=\"\([^\"]*\)\".*/\1/p" "$xml" | head -n 1
 }
+
+# Provenance: the run must have started at or after this script launched Unity.
+started=$(attr start-time | sed 's/Z$//')
+earliest=$(printf '%s\n%s\n' "$launched" "$started" | sort | head -n 1)
+if [ -z "$started" ] || [ "$earliest" != "$launched" ]; then
+  echo "FAIL: $xml is not from this run (its start-time is '${started:-missing}', Unity was launched at $launched UTC)"
+  exit 1
+fi
+
 total=$(attr total)
 passed=$(attr passed)
 failed=$(attr failed)
 skipped=$(attr skipped)
 counts="total=${total:-missing} passed=${passed:-missing} failed=${failed:-missing} skipped=${skipped:-missing}"
 
+# Counts must be digits only; anything else is treated as unreadable.
+case "$total$passed$failed" in
+  *[!0-9]*) total=; passed=; failed= ;;
+esac
 if [ -z "$total" ] || [ -z "$passed" ] || [ -z "$failed" ]; then
   echo "FAIL: could not read the <test-run> counts from $xml ($counts; Unity exit $unity_exit)"
   exit 1
