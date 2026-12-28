@@ -76,6 +76,19 @@ Availability, not a ranking; nothing has been benchmarked on the S25 by this pro
 | Acceleration | CPU first. NPU later via ONNX Runtime with Qualcomm's QNN execution provider (`com.qualcomm.qti:onnxruntime-android-qnn` 2.9.0 + `qnn-runtime` 2.53.0) or LiteRT 2.5.0 NPU | ORT MIT; LiteRT Apache-2.0; Qualcomm runtime proprietary | The QNN EP can compile on the phone and cache the result; see [DEV_SETUP](DEV_SETUP.md#optional-local-npu-compile-path). NNAPI is deprecated as of Android 15. Unity Sentis has no NPU backend. |
 | Evaluation data | LibriSpeech, AMI, MUSAN (CC BY 4.0); CHiME-6 (CC BY-SA 4.0 on OpenSLR); EasyCom egocentric AR-glasses data (CC BY-NC 4.0, evaluation only) | as listed | For replay tests and benchmarks; attribute and keep out of git. |
 
+## Project dependency licenses
+
+Packages and assets the project declares or imports, recorded before they are added (AGENTS.md constraint 4, ROADMAP section 3 convention 9). Licenses were read from the files shipped with each package in the local package cache. Unity Companion License packages are proprietary Unity components; shipping them in a GPL-3.0 app relies on the planned section 7 linking exception (ROADMAP D13, drafted in `release-licensing`). Packages declared before this table (test-framework, the Rider IDE package, uGUI and the built-in modules) are not listed yet.
+
+| Name | Version | License | Source | Checked | GPL-3.0 note | Shipped |
+| --- | --- | --- | --- | --- | --- | --- |
+| `com.unity.xr.core-utils` (XR Core Utilities: `XROrigin`) | 2.6.0 | Unity Companion License (package `LICENSE.md`) | Unity registry; until now resolved only as an XREAL SDK dependency | 2026-12-28 | Proprietary Unity component; D13 linking exception | Yes (runtime) |
+| `com.unity.xr.management` (XR Plug-in Management) | 4.6.1 | Unity Companion License (package `LICENSE.md`) | Unity registry; until now resolved only as an XREAL SDK dependency | 2026-12-28 | Proprietary Unity component; D13 linking exception | Yes (runtime) |
+| `com.unity.xr.legacyinputhelpers` (XR Legacy Input Helpers: legacy `TrackedPoseDriver`) | 2.1.12 | Unity Companion License (package `LICENSE.md`) | Unity registry; until now resolved only transitively (through `com.unity.xr.management`) | 2026-12-28 | Proprietary Unity component; D13 linking exception | Yes (runtime) |
+| LiberationSans font in TextMesh Pro Essential Resources (`com.unity.ugui` 2.0.0, `Package Resources/TMP Essential Resources.unitypackage`), imported by `foundations` phase-2/task-04 | as shipped in `com.unity.ugui` 2.0.0 | SIL Open Font License 1.1 (`LiberationSans - OFL.txt` in the package; copyright Google 2010, Red Hat 2012, Reserved Font Name "Liberation") | Unity registry (inside uGUI) | 2026-12-28 | OFL 1.1 allows bundling fonts with software under any license; the font itself stays under OFL (ship its license text) | Yes, once imported |
+
+The same essentials package also contains EmojiOne sample sprites whose only license note is an attribution file pointing to EmojiOne's website ("review their licensing terms"); their terms were not checked. If the task-04 import brings them in, record or remove them then.
+
 ## Mac-host limits
 
 - **Qualcomm AI Runtime (QAIRT/QNN) SDK has no macOS host**: Ubuntu 22.04/24.04 x86_64, Ubuntu 24.04 arm64 (ONNX conversion only), or Windows. Qualcomm states "Ubuntu 22.04 running inside a VM on macOS on Arm architecture is not supported" ([linux setup](https://docs.qualcomm.com/bundle/publicresource/80-63442-10/topics/linux_setup.md), [qairt-install](https://docs.qualcomm.com/doc/80-70017-15B/topic/qairt-install.html), verified). ORT QNN offline context generation also needs x86_64 Linux or Windows. Options: compile on the phone (preferred), or an x86_64 Ubuntu 22.04 machine or VM. Qualcomm AI Hub compiles in the cloud from macOS (model files only, never user media) but is not the preferred path.

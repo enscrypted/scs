@@ -1,12 +1,12 @@
 ---
-last_updated: 2026-12-27
+last_updated: 2026-12-28
 owner: maintainer
 scope: Verifying the Unity project without the GUI (batchmode compile, tests, exit codes, Editor lock, license, offline APK check, YAML merge)
 ---
 
 # Headless Unity verification
 
-Context: batchmode, -runTests, run-tests.sh, EditMode, PlayMode, NUnit XML, exit codes, zero tests, -quit, UnityLockfile, stale lock, SIGILL, Unity CLI, Personal license, aapt2, INTERNET permission, UnityYAMLMerge.
+Context: batchmode, -runTests, exit 132, SIGILL shutdown crash, Pi-hole, cdp.cloud.unity3d.com, Analytics DataDispatcher, run-tests.sh, EditMode, PlayMode, NUnit XML, exit codes, zero tests, -quit, UnityLockfile, stale lock, SIGILL, Unity CLI, Personal license, aapt2, INTERNET permission, UnityYAMLMerge.
 
 ## Overview
 
@@ -86,8 +86,25 @@ Single observations from `foundations` `phase-1/task-01-test-infrastructure`, no
 - **`-quit` with `-runTests`**: exit `0`, no results XML, no test ran (Unity quit right after the import). The zero-test trap and the `-quit` trap both look like a pass by exit code; the XML check catches both.
 - **Licensing**: batchmode worked on the same macOS user as the signed-in Hub, with no extra activation. The log shows `[Licensing::Module] Error: Access token is unavailable; failed to update` (network blocked) followed by `Successfully resolved entitlement details`; the error did not stop the run.
 - **Stale lock files**: an aborted run (compile errors) and a crashed run leave `Temp/UnityLockfile` behind with no process holding it; the next run refuses to start until it is deleted (`run-tests.sh` reports it as stale).
-- **Intermittent shutdown crash on plain imports**: 5 rung-1 imports (`-quit` without `-runTests`) compiled cleanly (no `error CS`), logged `Batchmode quit successfully invoked`, then exited `132` (SIGILL during shutdown) and left a stale lock. The macOS crash reports show different Mono/native stacks; one (`HierarchyProperty.SetSearchFilter` → `mono_class_from_name_case`) matches a GUI-session crash from 2026-12-24, before this block's code existed. The crashes came in two bursts, each while another heavy process ran beside batchmode (the GUI Editor on another checkout; a headless Chrome job). A controlled comparison afterwards (10 imports each, every one forced to recompile, outside the sandbox, SDK present) had 0 crashes for the unchanged `master` code, 0 for a copy with this block's code and 0 for the task branch, and every one of the following 36 plain imports exited `0`. No `-runTests` run has crashed. Cause unknown; not reproducible on demand. Until it is explained, judge a rung-1 import by its log (no `error CS`, `Batchmode quit successfully invoked`) as well as its exit code, and avoid running batchmode beside another Editor or heavy job (`foundations` `phase-1/task-02-build-and-deploy` relies on import exit codes).
+- **Intermittent shutdown crash (exit `132`)**: 5 rung-1 imports compiled cleanly, logged `Batchmode quit successfully invoked`, then exited `132` (SIGILL during shutdown) and left a stale lock; a controlled comparison afterwards had 0 crashes in 30 forced-recompile imports. Root-caused on 2026-12-28: see [Shutdown crash: root cause](#shutdown-crash-root-cause-2026-12-28). (An earlier note here called the 2026-12-24 crash a GUI session; its report runs `NoGraphicsMain`, i.e. batchmode.)
 - **Run times** (wall clock, whole script, warm `Library/`): EditMode (61 tests) 3–4 s, PlayMode (1 test) 3–4 s. The first import into an empty `Library/` (280 assets, compile 3.1 s) took 9 s in total.
+
+## Shutdown crash: root cause (2026-12-28)
+
+**What happens.** Unity's own Editor usage analytics posts to `config.uca.cloud.unity3d.com` and `cdp.cloud.unity3d.com` during every batchmode run. On this network a Pi-hole DNS blocker answers `0.0.0.0` for both hosts, so each request fails at once (`Curl error 7: Failed to connect to … after 1 ms`). When the second (cdp) request is still being handled as the Editor starts shutting down, Unity's analytics dispatcher recurses without bound on a background worker thread, and the process dies with `EXC_CRASH (SIGILL)`, exit `132`. It is an engine bug triggered by the instant connection failure; no SCS code or package is involved.
+
+**Evidence** (macOS crash reports in `~/Library/Logs/DiagnosticReports/Unity-*.ips`, parsed as JSON; Unity logs under `artifacts/`):
+
+- All 11 Unity crash reports on this machine (2026-12-23 to 2026-12-28) are batchmode runs (`NoGraphicsMain`) whose main thread is in the quit path (`Application::CoreShutdown` → `EditorApplicationProxy::Internal_EditorApplicationQuit`, 9 of 9 symbolized reports). The main thread's top frames differ every time (JIT, `strcmp`, `bzero`, GC), its saved ESR is a stale syscall or page fault, and `termination.byProc` is Unity itself: the main thread is a bystander.
+- In all 9 symbolized reports one `Background Job.Worker` thread is in `UnityEngine::Analytics::DataDispatcher` running the cycle `HandlePostRequestDone` → `RequestToProcessDispatcherState` → `HandleDispatcherProcessingStep` → `WebRequestRestClient::Abort` → `HandlePostRequestDone` …, at least 127 cycles deep and cut off at the crash reporter's 511-frame limit: a runaway recursion (aborting the request at shutdown fires its completion callback, which re-runs the dispatcher, which aborts again). The other 2 reports carry no symbols.
+- Across the 30 batchmode logs on disk, every run has exactly two curl errors (config, then cdp). All 4 crashed runs logged the cdp error **after** `Batchmode quit successfully invoked`; all 26 clean runs logged it **before**. The window is a few milliseconds wide, which is why crashes come in bursts and short runs (warm plain imports, the SDK-less check) are exposed while longer runs (builds, tests) have so far always finished the request before quitting.
+- `dscacheutil -q host -a name cdp.cloud.unity3d.com` → `0.0.0.0` (from the local Pi-hole DNS server); `packages.unity.com` resolves normally.
+
+**Network A/B (2026-12-28, same machine, outside the agent sandbox).** On a Wi-Fi network without the DNS blocker (DNS 1.1.1.1; `cdp.cloud.unity3d.com` resolved to a real address and answered HTTP 200 in about 0.2 s), 21 runs of the most exposed kind (5 `check-no-sdk-compile.sh` runs with fresh copies, 1 warm-up and 15 warm plain imports) all exited `0` and wrote no crash report. No `Curl error 7` appeared; instead 11 of the 21 runs logged `Curl error 42: Callback aborted` (9) or `Curl error 23` (2) **after** `Batchmode quit successfully invoked`: Unity aborting a live analytics request at shutdown, the same timing that crashed every time under the blocker (4 of 4). So aborting an in-flight request that is still connecting or sending is handled; the runaway recursion needs a request that has already failed to connect. Small samples, not a rate measurement.
+
+**Not proven.** The crash was not reproduced on demand: about 40 plain imports right after the analytics finding were all clean, including runs with `-diag-send-analytics-events-immediately`. Neither the EditorPrefs keys `EnableEditorAnalytics`/`EnableEditorAnalyticsV2` = 0 nor `submitAnalytics: 0` in a project copy stopped the two requests (Editor analytics cannot be turned off on Unity Personal), so there is no in-Editor switch to flip for an A/B test. The step from the stack overflow on the worker thread to a SIGILL attributed to the main thread happens inside Unity's and Mono's signal handling and was not traced.
+
+**Mitigations.** (1) Allow `config.uca.cloud.unity3d.com` and `cdp.cloud.unity3d.com` for the development Mac in the DNS blocker (or work on a network without it), so the requests get a real answer (dev-time Editor telemetry; root constraint 1 allows network for dev tools, never for the app). Supported by the network A/B above (0 crashes in 21 runs, 11 of them with a request aborted at shutdown). The agent command sandbox also blocks Unity's network, so runs inside it still fail to connect: run batchmode outside the sandbox to benefit. (2) Chosen for this project (the owner keeps the DNS blocker): `tools/unity/unity-env.sh` `scs_is_analytics_shutdown_crash <exit> <log>` matches exactly this signature (exit `132`, `Batchmode quit successfully invoked`, no `error CS`, and `Curl error 7: Failed to connect to cdp.cloud.unity3d.com` after the quit line). `build.sh` and `check-no-sdk-compile.sh` re-run on a match, up to `SCS_SHUTDOWN_CRASH_MAX_ATTEMPTS` = 3 runs in total (a new run for builds; the same copy for the check), print a `NOTE` per crash, list the crashed logs in the result, and fail if the last run crashes too. Three runs because the crash came at most twice in a row in the 2026-12-28 burst; three in a row would still fail, visibly. Any other exit `132` still fails at once. `run-tests.sh` has no re-run (no test run has crashed; the runner exits by itself). For a manual rung-1 import, apply the same rule by hand.
 
 ## When the Editor is open: Unity CLI
 
@@ -95,7 +112,7 @@ The standalone Unity CLI (`unity`) can drive a running Editor: `unity command te
 
 ## Offline check of an APK
 
-- Manifest: record `aapt2 dump permissions <apk>` (Android SDK build-tools bundled with the Unity Android module) for every build that is tested. `android.permission.INTERNET` is allowed: the XREAL SDK adds it and needs it for its socket to the glasses' USB-Ethernet link (root `AGENTS.md` constraint 1, amended 2026-12-24). What matters is that the app sends no traffic except on the glasses link and does no off-device processing.
+- Manifest: record `aapt2 dump permissions <apk>` (Android SDK build-tools bundled with the Unity Android module) for every build that is tested. `android.permission.INTERNET` is allowed and required: the XREAL SDK needs it for its socket to the glasses' USB-Ethernet link (root `AGENTS.md` constraint 1, amended 2026-12-24). The XREAL AARs do not declare it and Unity adds it only to Development Builds, so `ProjectSettingsSetup` sets Internet Access to Require (`forceInternetPermission`; [build and deploy](./build-and-deploy.md)). A build without `INTERNET` cannot reach the glasses. What matters is that the app sends no traffic except on the glasses link and does no off-device processing.
 - Behavior: run a session with the phone in airplane mode (glasses still attached). Toggling airplane mode from the Mac (`adb shell cmd connectivity airplane-mode enable`) is a settings change: ask first.
 
 ## Unity YAML merges
@@ -116,4 +133,4 @@ The driver line is a community pattern, not an official snippet. Without it git 
 - [DEV_SETUP.md](../../../DEV_SETUP.md): editor install and version decision
 - [TECHNICAL_DESIGN.md](../../../TECHNICAL_DESIGN.md): what the tests should eventually cover
 
-Last Updated: 2026-12-27
+Last Updated: 2026-12-28

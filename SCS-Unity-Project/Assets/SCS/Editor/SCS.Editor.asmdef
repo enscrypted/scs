@@ -1,7 +1,10 @@
 {
     "name": "SCS.Editor",
     "rootNamespace": "SCS.Editor",
-    "references": [],
+    "references": [
+        "Unity.XR.CoreUtils",
+        "UnityEngine.SpatialTracking"
+    ],
     "includePlatforms": [
         "Editor"
     ],
