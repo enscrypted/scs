@@ -1,7 +1,7 @@
 # Status: Assemblies and headless test infrastructure
 
 **Current Status**: adapted
-**Review**: pending
+**Review**: passed
 **Last Updated**: 2026-12-27
 **Agent**: Claude Code (Opus 5.5), attended standalone
 **Branch**: task/foundations/phase-1/task-01-test-infrastructure
@@ -20,6 +20,7 @@
 | 2026-12-24 | not-started | — | Task created |
 | 2026-12-27 23:10 | in-progress | Claude Code (Opus 5.5) | Task branch cut from plan/foundations (8c85db0); worked in a worktree because the open Editor locks the main checkout |
 | 2026-12-28 00:58 | adapted | Claude Code (Opus 5.5) | Steps 1-6 done; EditMode 61/61 and PlayMode 1/1 pass with the SDK; zero-test check fails the script; owner reviewed and approved the commit with the intermittent import crash tracked (KB). Review: pending |
+| 2026-12-28 07:48 | adapted | Claude Code (Opus 5.5) | Review passed in round 2 (reviewer + Codex, 0 blocking) |
 
 <!-- Append a row for every status or review change. Never delete rows. -->
 
@@ -44,6 +45,7 @@ Runs on 2026-12-27 in the task worktree (no XREAL SDK; agent command sandbox, ne
 - After the per-run results change (owner correction): `run-tests.sh EditMode` `PASS: 61 tests (… Unity exit 0)`, `run-tests.sh PlayMode` `PASS: 1 tests (… Unity exit 0)`, zero-test filter `FAIL: no test executed`; with a stub `UNITY` that drops an old results file at the requested path: `FAIL: … is not from this run`; a non-numeric count: `FAIL: could not read the <test-run> counts`
 - Review round 1: reviewer (Claude, fresh context) + Codex (read-only) — 2 blocking (empty `--filter` silently ran the whole suite; KB still said compile errors exit 3), 10 notes — blocking fixed; notes taken: hash tests (`default` vs `0`, `3.1.0.0` vs `3.1`), ordering rows (`a1` < `b1`, `alpha` < `beta`, digit runs longer than a long), `1.2 3` parse, `RuntimeInfo` allocation note, PID in the KB manual run name, KB pointer in the Unity-exit failure message. Declined: a stronger `Platform` assertion (the suggested one compares the expression with itself); `SceneTemplateSettings.json` left to the owner
 - After the round-1 fixes: `run-tests.sh EditMode` `PASS: 66 tests (total=66 passed=66 failed=0 skipped=0; Unity exit 0)`, `run-tests.sh PlayMode` `PASS: 1 tests (… Unity exit 0)`, zero-test filter `FAIL`, `--filter ""` and a missing filter value exit 2 (usage)
+- Review round 2: reviewer (Claude, fresh context) + Codex (read-only) — 0 blocking, 3 notes — passed. Taken: KB wording of the exit-1 row. Declined: a whitespace-only `--filter` check — run with real Unity, `--filter " "` is a real filter (it matched the 11 cases whose names contain a space: `PASS: 11 tests`), not an empty one that runs the whole suite; the `Review` line is updated here
 
 ## Adaptations
 

@@ -35,7 +35,7 @@ It refuses to start without `UNITY` or while `SCS-Unity-Project/Temp/UnityLockfi
 | Script exit | Printed | Meaning |
 |---|---|---|
 | 0 | `PASS: N tests (total=… passed=… failed=0 skipped=…; Unity exit 0)` | `total > 0`, `passed > 0`, `failed = 0` and Unity exit 0 |
-| 1 | `FAIL: …` | Failures, no test executed, no, foreign (`not from this run`) or unreadable XML, or a non-zero Unity exit even with a clean XML |
+| 1 | `FAIL: …` | Failures, no test executed, a missing, foreign (`not from this run`) or unreadable XML, or a non-zero Unity exit even with a clean XML |
 | 2 | `usage:` / `error:` | Bad arguments, `UNITY` unset or not executable, project locked |
 
 Shared helpers (locate Unity, lock check, artifacts folder) are in `tools/unity/unity-env.sh`, which later scripts source. Report the printed counts, not just "tests pass".
