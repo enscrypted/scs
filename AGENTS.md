@@ -33,12 +33,11 @@ Codex and Cursor read this file directly; Claude Code reads it through `CLAUDE.m
 | Main branch | `master` |
 | Max parallel tasks | 2 (each worktree re-imports `Library/`; the Editor locks an open project; split by assembly, avoid shared scenes/prefabs) |
 
-**Key commands** (no wrapper scripts or tests exist yet; details, exit codes and the XML check: `docs/ai-knowledge/development/headless-verification.md`):
+**Key commands** (details, exit codes and first-run facts: `docs/ai-knowledge/development/headless-verification.md`):
 ```bash
-UNITY="<Hub installs location>/6000.0.85f2/Unity.app/Contents/MacOS/Unity"; P="$PWD/SCS-Unity-Project"
-"$UNITY" -batchmode -nographics -quit -projectPath "$P" -logFile artifacts/import.log     # import + compile
-"$UNITY" -batchmode -nographics -projectPath "$P" -runTests -testPlatform EditMode -testResults "$PWD/artifacts/editmode.xml" -logFile artifacts/editmode.log   # never add -quit
-# Always parse the results XML; <test-run total="0"> is a failure even when the exit code is 0
+export UNITY="<Hub installs location>/6000.0.85f2/Unity.app/Contents/MacOS/Unity"; P="$PWD/SCS-Unity-Project"
+"$UNITY" -batchmode -nographics -quit -projectPath "$P" -logFile "artifacts/import-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"   # rung 1: import + compile; judge by the log (no `error CS`) as well as the exit code
+tools/unity/run-tests.sh EditMode        # rung 2 (PlayMode: rung 3; --filter X). PASS needs total > 0 and failed = 0 from this run's own results XML
 adb devices -l; adb logcat -s Unity      # device link is wireless adb: docs/ai-knowledge/development/device-debugging.md
 ```
 
