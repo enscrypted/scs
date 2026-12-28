@@ -1,10 +1,10 @@
 # Status: Assemblies and headless test infrastructure
 
-**Current Status**: not-started
-**Review**: —
-**Last Updated**: 2026-12-24
-**Agent**: —
-**Branch**: —
+**Current Status**: adapted
+**Review**: pending
+**Last Updated**: 2026-12-27
+**Agent**: Claude Code (Opus 5.5), attended standalone
+**Branch**: task/foundations/phase-1/task-01-test-infrastructure
 
 <!-- Current Status: not-started | in-progress | blocked | complete | adapted
      Review: — until the task completes, then pending | passed | escalated | waived
@@ -18,6 +18,8 @@
 | Timestamp (UTC) | Status | Agent | Notes |
 |-----------|--------|-------|-------|
 | 2026-12-24 | not-started | — | Task created |
+| 2026-12-27 23:10 | in-progress | Claude Code (Opus 5.5) | Task branch cut from plan/foundations (8c85db0); worked in a worktree because the open Editor locks the main checkout |
+| 2026-12-28 00:58 | adapted | Claude Code (Opus 5.5) | Steps 1-6 done; EditMode 61/61 and PlayMode 1/1 pass with the SDK; zero-test check fails the script; owner reviewed and approved the commit with the intermittent import crash tracked (KB). Review: pending |
 
 <!-- Append a row for every status or review change. Never delete rows. -->
 
@@ -27,8 +29,25 @@ None
 
 ## Artifacts
 
-None
+Runs on 2026-12-27 in the task worktree (no XREAL SDK; agent command sandbox, network blocked). Logs and XML in the gitignored `artifacts/`.
+
+- Rung 1, `"$UNITY" -batchmode -nographics -quit -projectPath … [-buildTarget Android] -logFile artifacts/import.log`: 0 `error CS` / `Scripts have compiler errors`; assemblies built: `SCS.Core`, `SCS.Runtime`, `SCS.Editor`, `SCS.Tests.EditMode`, `SCS.Tests.PlayMode` (`SCS.XREAL*` gated out, no SDK). Unity exit `132` on both runs: SIGILL during shutdown after `Batchmode quit successfully invoked` (see KB first-run facts)
+- Rung 2, `tools/unity/run-tests.sh EditMode`: `PASS: 61 tests (total=61 passed=61 failed=0 skipped=0; Unity exit 0)`, all in `SCS.Tests.EditMode.Versioning.ProductVersionTests`
+- Rung 3, `tools/unity/run-tests.sh PlayMode`: `PASS: 1 tests (total=1 passed=1 failed=0 skipped=0; Unity exit 0)`, `RuntimeInfo_AfterOneFrame_ReportsVersionsAndPlatform`
+- Zero-test check, `run-tests.sh EditMode --filter NoSuchTestAnywhere`: `FAIL: no test executed (total=0 passed=0 failed=0 skipped=0; Unity exit 0)`, script exit 1
+- Failing-test probe (one expectation broken temporarily, then reverted byte-identical): `FAIL: total=61 passed=60 failed=1 skipped=0 (Unity exit 2 …)`, script exit 1
+- Compile-error probe (syntax error appended temporarily, then reverted): Unity exit 1, no XML, `FAIL: no results XML`, script exit 1; left a stale lock, which the next run refused with exit 2
+- `-quit` with `-runTests` probe: Unity exit 0, no results XML, no test ran
+- With the XREAL SDK provisioned in the worktree (owner-run copy) and outside the agent sandbox: rung-1 import 0 compile errors, all 7 SCS assemblies built incl. `SCS.XREAL` and `SCS.XREAL.Editor` (existing code still compiles), Unity exit 132 again; `run-tests.sh EditMode` `PASS: 61 tests (… Unity exit 0)`, `run-tests.sh PlayMode` `PASS: 1 tests (… Unity exit 0)`
+- Rung-1 import of the unchanged plan-branch code (= master) in the main checkout, with the SDK: Unity exit 0, 0 compile errors. The worktree's exit-132 crash stack matches a 2026-12-24 GUI crash from before this block
+- Crash A/B (outside the sandbox, 10 forced-recompile imports each): master code 0/10, a throwaway copy with this block's code 0/10, the task branch 0/10; 36 consecutive clean plain imports after the last crash. The 5 crashes clustered while another heavy process ran beside batchmode; cause unknown (KB first-run facts)
 
 ## Adaptations
 
-None
+- Worked in a git worktree of the task branch: the owner's Editor had the main checkout open (lock held), and batchmode needs an unlocked project. The XREAL SDK (gitignored) was first absent from the worktree, so the first runs compiled `SCS.XREAL` out; the owner then copied it in and all runs were repeated with it
+- `run-tests.sh` is stricter than Step 5: PASS also needs `passed > 0` (a run of only skipped tests is not a pass) and Unity exit 0 even when the XML is clean; setup errors exit 2, test failures exit 1
+- The rung-1 import passed `-buildTarget Android`: a fresh worktree `Library/` would otherwise start on the macOS standalone target, while the main checkout's active target is Android
+- Step 3's in-Editor Test Runner demo was not shown: the owner was away; the headless runs above stand in until the owner opens the Test Runner
+- KB correction: compile errors exit 1 (batchmode aborts before the runner starts), not 3 as the doc stated from the runner source
+- `SCS-Unity-Project/AGENTS.md`: besides the reference-direction section, the scope summary now lists the new assemblies, and the layout line for `SCS.Core` says engine-free without "where possible" (ROADMAP section 2 rule 4)
+- Follow-up for the owner (root AGENTS.md is not changed by this block): "Key commands" says "no wrapper scripts or tests exist yet"; suggested line: "Tests: `tools/unity/run-tests.sh EditMode|PlayMode` (parses the results XML; details in headless-verification.md)"
