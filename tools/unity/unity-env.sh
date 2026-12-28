@@ -36,3 +36,25 @@ scs_require_unlocked() {
 scs_make_artifacts_dir() {
   mkdir -p "$SCS_ARTIFACTS"
 }
+
+# Runs in total for a batchmode run that keeps hitting the known shutdown crash below: the crash came
+# at most twice in a row in the 2026-12-28 burst. Used by the scripts that source this file.
+# shellcheck disable=SC2034
+SCS_SHUTDOWN_CRASH_MAX_ATTEMPTS=3
+
+# Succeeds only for the known Unity shutdown crash (docs/ai-knowledge/development/headless-verification.md,
+# "Shutdown crash: root cause"): Unity's Editor analytics recurses without bound when its request to a
+# DNS-blocked analytics host fails just as the Editor quits. Signature, all required: exit 132, the
+# quit line, no compile errors, and a connect failure to the analytics host logged after the quit line.
+# Callers re-run on a match, up to SCS_SHUTDOWN_CRASH_MAX_ATTEMPTS runs in total, and report every
+# crashed log; a crash on the last attempt is a FAIL.
+# Usage: scs_is_analytics_shutdown_crash <unity exit code> <log>
+scs_is_analytics_shutdown_crash() {
+  [ "$1" -eq 132 ] || return 1
+  grep -q 'Batchmode quit successfully invoked' "$2" || return 1
+  if grep -q 'error CS' "$2"; then
+    return 1
+  fi
+  sed -n '/Batchmode quit successfully invoked/,$p' "$2" |
+    grep -q 'Curl error 7: Failed to connect to cdp\.cloud\.unity3d\.com'
+}

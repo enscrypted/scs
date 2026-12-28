@@ -8,7 +8,8 @@
 #   Each run writes artifacts/builds/scs-{profile}-{UTC timestamp}-{pid}.{apk,log} at the repo root
 #   (gitignored; never overwritten or deleted). The APK counts only if this run's ScsBuild summary
 #   names exactly that path and the file did not exist before the run. Only a PASS writes
-#   {apk}.sha256, which tools/device/deploy.sh requires.
+#   {apk}.sha256, which tools/device/deploy.sh requires. Unity's known analytics shutdown crash
+#   (exit 132 after the work finished) is re-run as a new run, up to 3 runs in total; every log is reported.
 # Exit: 0 PASS (result=Succeeded for this run's APK, no compile errors, Unity exit 0)
 #       1 FAIL (build failed, compile errors, missing or foreign APK, or a non-zero Unity exit)
 #       2 cannot run (usage, UNITY unset, project locked)
@@ -36,18 +37,39 @@ scs_make_artifacts_dir || exit 2
 
 builds_dir="$SCS_ARTIFACTS/builds"
 mkdir -p "$builds_dir" || exit 2
-run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-apk="$builds_dir/scs-$profile-$run_id.apk"
-log="$builds_dir/scs-$profile-$run_id.log"
-if [ -e "$apk" ] || [ -e "$log" ]; then
-  echo "error: output for run $run_id already exists in $builds_dir" >&2
-  exit 2
-fi
+# Another attempt, with its own run id, only after Unity's known analytics shutdown crash (see
+# scs_is_analytics_shutdown_crash), up to SCS_SHUTDOWN_CRASH_MAX_ATTEMPTS. Every log is kept and reported.
+attempt=1
+crashed_logs=
+while :; do
+  run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  apk="$builds_dir/scs-$profile-$run_id.apk"
+  log="$builds_dir/scs-$profile-$run_id.log"
+  if [ -e "$apk" ] || [ -e "$log" ]; then
+    echo "error: output for run $run_id already exists in $builds_dir" >&2
+    exit 2
+  fi
 
-echo "Building $profile APK; log: $log"
-"$UNITY" -batchmode -nographics -quit -projectPath "$SCS_PROJECT" -buildTarget Android \
-  -executeMethod "SCS.Editor.Build.ScsBuild.$method" -scsBuildOutput "$apk" -logFile "$log"
-unity_exit=$?
+  echo "Building $profile APK (attempt $attempt); log: $log"
+  "$UNITY" -batchmode -nographics -quit -projectPath "$SCS_PROJECT" -buildTarget Android \
+    -executeMethod "SCS.Editor.Build.ScsBuild.$method" -scsBuildOutput "$apk" -logFile "$log"
+  unity_exit=$?
+  if [ "$attempt" -lt "$SCS_SHUTDOWN_CRASH_MAX_ATTEMPTS" ] && scs_is_analytics_shutdown_crash "$unity_exit" "$log"; then
+    echo "NOTE: attempt $attempt hit Unity's analytics shutdown crash (exit 132; see headless-verification.md,"
+    echo "  \"Shutdown crash: root cause\"). Re-running as a new run; this run's APK is not used."
+    crashed_logs="$crashed_logs $log"
+    # The crashed Editor leaves its lock behind; remove it only when no process holds it.
+    lockfile="$SCS_PROJECT/Temp/UnityLockfile"
+    if [ -e "$lockfile" ] && [ -z "$(lsof -t -- "$lockfile" 2>/dev/null)" ]; then
+      rm -f -- "$lockfile"
+    fi
+    scs_require_unlocked || exit 2
+    sleep 1   # the next run id must differ from this one
+    attempt=$((attempt + 1))
+    continue
+  fi
+  break
+done
 
 if [ ! -s "$log" ]; then
   echo "FAIL: no build log at $log (Unity exit $unity_exit)"
@@ -106,5 +128,6 @@ esac
 # The pass record: only a PASS writes it, and deploy.sh installs only APKs that have one.
 printf '%s  %s\n' "$sha" "$(basename "$apk")" > "$apk.sha256" || exit 1
 echo "PASS: $profile APK $apk"
+[ -n "$crashed_logs" ] && echo "  after re-runs for the analytics shutdown crash (crashed logs:$crashed_logs)"
 echo "  size: $size bytes"
 echo "  sha256: $sha (recorded in $apk.sha256)"

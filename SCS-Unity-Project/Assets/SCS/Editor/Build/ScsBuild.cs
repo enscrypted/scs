@@ -62,8 +62,8 @@ namespace SCS.Editor.Build
                     target = BuildTarget.Android,
                     targetGroup = BuildTargetGroup.Android,
                     locationPathName = output,
-                    // The only option that differs between the profiles. Unity also adds the INTERNET
-                    // permission to Development Builds only (aapt2, 2026-12-28).
+                    // The only option that differs between the profiles; Unity also marks Development
+                    // Builds debuggable. INTERNET is required for both (ProjectSettingsSetup).
                     options = profile == Profile.Development
                         ? BuildOptions.Development | BuildOptions.AllowDebugging
                         : BuildOptions.None

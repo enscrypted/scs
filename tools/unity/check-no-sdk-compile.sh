@@ -9,7 +9,9 @@
 #
 # Usage: tools/unity/check-no-sdk-compile.sh
 #   Needs UNITY (the 6000.0.85f2 editor binary). The source project may be open in the Editor.
-#   The log goes to artifacts/no-sdk-runs/no-sdk-{UTC timestamp}-{pid}.log (never overwritten).
+#   Logs go to artifacts/no-sdk-runs/no-sdk-{UTC timestamp}-{pid}-{attempt}.log (never overwritten).
+#   Unity's known analytics shutdown crash (exit 132 after a clean import) is re-run on the same copy,
+#   up to 3 runs in total; every log is reported, and a crash on the last run fails the check.
 # Exit: 0 PASS, 1 FAIL, 2 cannot run
 set -u
 
@@ -23,8 +25,7 @@ command -v rsync >/dev/null 2>&1 || { echo "error: rsync is not on PATH" >&2; ex
 
 runs_dir="$SCS_ARTIFACTS/no-sdk-runs"
 mkdir -p "$runs_dir" || exit 2
-log="$runs_dir/no-sdk-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
-[ ! -e "$log" ] || { echo "error: $log already exists" >&2; exit 2; }
+run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/scs-no-sdk.XXXXXX") || exit 2
 cleanup() {
@@ -49,9 +50,28 @@ if [ -e "$copy/Packages/com.xreal.xr" ]; then
   exit 2
 fi
 
-echo "Importing the copy (first import into an empty Library); log: $log"
-"$UNITY" -batchmode -nographics -quit -projectPath "$copy" -buildTarget Android -logFile "$log"
-unity_exit=$?
+# Another attempt only after Unity's known analytics shutdown crash, which comes after a clean import
+# (see scs_is_analytics_shutdown_crash), up to SCS_SHUTDOWN_CRASH_MAX_ATTEMPTS. Every log is kept and reported.
+attempt=1
+crashed_logs=
+while :; do
+  log="$runs_dir/no-sdk-$run_id-$attempt.log"
+  [ ! -e "$log" ] || { echo "error: $log already exists" >&2; exit 2; }
+  echo "Importing the copy (attempt $attempt); log: $log"
+  "$UNITY" -batchmode -nographics -quit -projectPath "$copy" -buildTarget Android -logFile "$log"
+  unity_exit=$?
+  if [ "$attempt" -lt "$SCS_SHUTDOWN_CRASH_MAX_ATTEMPTS" ] && scs_is_analytics_shutdown_crash "$unity_exit" "$log"; then
+    echo "NOTE: attempt $attempt imported cleanly, then hit Unity's analytics shutdown crash (exit 132; see"
+    echo "  headless-verification.md, \"Shutdown crash: root cause\"). Re-running on the same copy."
+    crashed_logs="$crashed_logs $log"
+    rm -f -- "$copy/Temp/UnityLockfile"
+    attempt=$((attempt + 1))
+    continue
+  fi
+  break
+done
+retry_note=
+[ -n "$crashed_logs" ] && retry_note=" after re-runs for the analytics shutdown crash (crashed logs:$crashed_logs)"
 
 if [ ! -s "$log" ]; then
   echo "FAIL: no import log at $log (Unity exit $unity_exit)"
@@ -92,4 +112,4 @@ if [ "$unity_exit" -ne 0 ]; then
   exit 1
 fi
 echo "PASS: compiles without the XREAL SDK (0 compile errors; SCS.XREAL and SCS.XREAL.Editor absent;"
-echo "  XR packages resolved as direct dependencies; Unity exit 0). Log: $log"
+echo "  XR packages resolved as direct dependencies; Unity exit 0)$retry_note. Log: $log"

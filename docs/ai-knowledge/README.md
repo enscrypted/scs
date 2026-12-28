@@ -34,7 +34,7 @@ Curated documentation for AI agents and developers working on this project.
 
 | Document | When to Read | Last Updated |
 |----------|--------------|--------------|
-| [headless-verification](./development/headless-verification.md) | Batchmode compile, `run-tests.sh` (EditMode/PlayMode, results XML, per-run files), exit codes and the zero-test trap, first-run facts (shutdown crash, stale locks), Editor lock, offline APK check, YAML merge driver | 2026-12-27 |
+| [headless-verification](./development/headless-verification.md) | Batchmode compile, `run-tests.sh` (EditMode/PlayMode, results XML, per-run files), exit codes and the zero-test trap, first-run facts (stale locks), the exit-132 shutdown crash root cause (Unity analytics + Pi-hole), Editor lock, offline APK check (INTERNET required), YAML merge driver | 2026-12-28 |
 | [build-and-deploy](./development/build-and-deploy.md) | `build.sh dev\|release` and `ScsBuild`, the generated Bootstrap scene and `IBootstrapSceneContributor`, the SDK-less compile check, APK inspection with `aapt2` (permissions, provider order, debuggable), `deploy.sh`/`device-info.sh`/`logcat.sh` safety rules | 2026-12-28 |
 | [device-debugging](./development/device-debugging.md) | Wireless adb pairing and mDNS, logcat, scrcpy, Unity Profiler over adb, Control Glasses launch, Android 17 glasses-link diagnosis (SCS.NetBind, run-as ping), firmware | 2026-12-24 |
 | [DEV_SETUP](../../DEV_SETUP.md) | Mac toolchain, external dev drive, Unity/Android/XREAL install, phone and glasses setup (root doc) | 2026-12-24 |
