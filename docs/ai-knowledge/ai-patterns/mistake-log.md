@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-24
+last_updated: 2026-12-27
 owner: agent-harness
 scope: Index of recurring agent correction patterns (category tables live in mistake-log/)
 ---
@@ -16,7 +16,7 @@ Recurring agent errors, kept so later sessions do not repeat them. This file is 
 
 | Category | Entries | Last updated |
 |---|---|---|
-| [testing](./mistake-log/testing.md) | 0 | n/a |
+| [testing](./mistake-log/testing.md) | 1 | 2026-12-27 |
 | [git-and-prs](./mistake-log/git-and-prs.md) | 0 | n/a |
 | [conventions](./mistake-log/conventions.md) | 0 | n/a |
 | [data-and-migrations](./mistake-log/data-and-migrations.md) | 0 | n/a |

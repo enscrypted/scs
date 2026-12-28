@@ -1,6 +1,6 @@
 # Plan: Foundations: SCS runs on the glasses, with tests and a device loop
 
-**Status**: not-started
+**Status**: in-progress
 **Type**: technical
 **Created**: 2026-12-24
 **Target Date**: none

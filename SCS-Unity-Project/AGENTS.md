@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-24
+last_updated: 2026-12-27
 owner: maintainer
 scope: Unity project specifics for SCS-Unity-Project (layout, packages, XREAL integration, settings)
 ---
@@ -10,7 +10,7 @@ This file is scoped to `SCS-Unity-Project/` only. It is **additive to the root `
 
 ## Scope summary
 
-The Unity 6 (6000.0.85f2) Android project for SCS. It has been opened and configured for Android (first-open settings committed). No scenes yet; the only code is the settings scripts, the Android 17 glasses-network plug-in and the lens-dimming reset (below). `Assets/SCS/Editor/ProjectSettingsSetup.cs` re-applies the reviewed settings (**SCS > Apply Project Settings**, or batchmode `-executeMethod SCS.Editor.ProjectSettingsSetup.Apply` with `-buildTarget Android`); change settings there, not by hand.
+The Unity 6 (6000.0.85f2) Android project for SCS. It has been opened and configured for Android (first-open settings committed). No scenes yet. Code so far: the settings scripts, the Android 17 glasses-network plug-in, the lens-dimming reset (below), `SCS.Core` (`ProductVersion`), `SCS.Runtime` (`RuntimeInfo`) and the EditMode/PlayMode test assemblies (run with `tools/unity/run-tests.sh`). `Assets/SCS/Editor/ProjectSettingsSetup.cs` re-applies the reviewed settings (**SCS > Apply Project Settings**, or batchmode `-executeMethod SCS.Editor.ProjectSettingsSetup.Apply` with `-buildTarget Android`); change settings there, not by hand.
 
 ## Key files
 
@@ -27,7 +27,7 @@ The Unity 6 (6000.0.85f2) Android project for SCS. It has been opened and config
 ## Planned assembly layout
 
 ```text
-Assets/SCS/Core/           SCS.Core.asmdef     engine-free where possible ("noEngineReferences": true):
+Assets/SCS/Core/           SCS.Core.asmdef     engine-free ("noEngineReferences": true):
                                                timebase, ring buffers, association scoring, caption text model
 Assets/SCS/Runtime/        SCS.Runtime.asmdef  MonoBehaviours, rendering, caption layout
 Assets/SCS/Android/        SCS.Android.asmdef  JNI/AndroidJavaObject bridge (includePlatforms: Android, Editor)
@@ -40,7 +40,17 @@ Assets/SCS/Tests/EditMode/ and Tests/PlayMode/ one test asmdef each
 Assets/Plugins/Android/    .androidlib modules (own manifest + build.gradle), .aar, Gradle templates
 ```
 
-Create the layout only when the first feature needs it; folders are committed with their `.meta` and never left empty.
+Create the layout only when the first feature needs it; folders are committed with their `.meta` and never left empty. Generated build artifacts in gitignored folders (`Assets/Scenes/`, `Assets/SCS/Generated/`) are the one exception to committing with `.meta`; root `AGENTS.md` constraint 6 states it (owner-approved 2026-12-24).
+
+### Assembly reference direction
+
+Assembly references point one way only; a cycle cannot compile, because each assembly needs the other's DLL first. Check every new or changed `.asmdef` reference against this list (source: `.plans/ROADMAP.md` section 2):
+
+- `SCS.Core` references nothing and keeps `"noEngineReferences": true`. Hooks that lower assemblies need (HUD lines, the pipeline event sink, permissions) are interfaces or registries in `SCS.Core`.
+- `SCS.Android`, `SCS.XREAL` and `SCS.Replay` reference `SCS.Core` only (plus their vendor and Unity packages).
+- `SCS.Runtime` is the composition root: it references `SCS.Core`, `SCS.Android`, `SCS.Replay` and, gated by `SCS_XREAL` (a `versionDefines` entry in `SCS.Runtime`), `SCS.XREAL`. Nothing references `SCS.Runtime` except `SCS.Editor` and tests.
+- `SCS.Editor` may reference the runtime assemblies (`SCS.Core`, `SCS.Runtime`, `SCS.Android`, `SCS.Replay`, gated `SCS.XREAL`), never `SCS.XREAL.Editor`, which references `SCS.Editor`. Editor-only implementations register through a registry in `SCS.Core` or `SCS.Runtime`, never by a runtime assembly referencing `SCS.Editor`.
+- Test assemblies reference what they test: one EditMode asmdef (`SCS.Tests.EditMode`, Editor only) and one PlayMode asmdef (`SCS.Tests.PlayMode`). Tests of `SCS_XREAL`-gated code go in an extra test asmdef gated the same way (`versionDefines` + `defineConstraints`), for example `SCS.Tests.EditMode.XREAL`, so a clone without the SDK still compiles its other tests.
 
 ## Local conventions
 

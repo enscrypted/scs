@@ -1,0 +1,16 @@
+{
+    "name": "SCS.Runtime",
+    "rootNamespace": "SCS.Runtime",
+    "references": [
+        "SCS.Core"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
