@@ -46,7 +46,17 @@ namespace SCS.Editor
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel29;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
-            PlayerSettings.Android.forceInternetPermission = false;
+            // The XREAL SDK talks to the glasses over a socket on their USB-Ethernet link, and Android
+            // refuses sockets to apps without INTERNET. XREAL's AARs do not declare it and Unity adds it
+            // only to Development Builds (aapt2, 2026-12-28), so require it for every build. Root
+            // AGENTS.md constraint 1 allows the permission; the app still sends nothing off the device.
+            PlayerSettings.Android.forceInternetPermission = true;
+            // XR Plug-in Management's project validation rule: without it the main camera can render
+            // head-locked when the app loses focus (for example when a system menu opens).
+            PlayerSettings.runInBackground = true;
+            // The XREAL SDK's build preprocessor forces Activity (not GameActivity) on every build;
+            // setting it here keeps the committed settings equal to what builds use.
+            PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.Activity;
             EnableCustomGradlePropertiesTemplate();
 
             if (s_ExtraSteps.Count == 0)
